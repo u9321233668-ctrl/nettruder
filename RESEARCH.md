@@ -20,7 +20,7 @@ is version 1.1.0; the console was named NetWatch before that release.
 | UI | JScript HTA, dark operations-console skin |
 | Process/data-flow map | Read-only process tree and TCP flow graph |
 | Passive web risk | GET/OPTIONS header, TLS, cookie, form and exposure check |
-| Static code audit | Read-only source review with masked secrets |
+| Static code audit | Read-only source review with masked secrets; optional line-by-line Deep Review heuristics |
 | Threat investigation | Read-only socket, DNS and listener review |
 | Local triage | Exported-alert board with local-only decisions |
 | Exposure register | Endpoint block evidence; no re-run, no bypass |
@@ -72,6 +72,11 @@ local only.
 | Audit view | list, load, render | 1 file listed, 18 entries rendered |
 | **Status after rename** | `-Action status` | `migrated:41`, `adminGroup:true`, `tokenElevated:false` |
 | **Code audit** | `-Action codeaudit` | 15 files, 167 findings, secret values masked |
+| **Deep Review** | `-Action codeaudit -DeepReview -Description ...` | 2 files, 21 review rows, 2 findings, 1 possible claim mismatch, 1 high-risk row, secret masked |
+| **Deep Review off** | `-Action codeaudit` on the same fixture | same two findings, 0 review rows, no `codedeepmeta`/`codeline` events |
+| **Deep Review UI runtime** | mshta harnesses against the real HTA | 16/16 state checks and 11/11 event-ingestion checks: auto-enable, off flags, line guide, deep jump, guide modal, review-only export |
+| **Deep Review cross-boundary** | HTA writes request, engine runs `-RequestFile`, HTA ingests events | 23/23 checks: request flags, 2 files, 21 rows, line guide, mismatch, secret masking, report, off path |
+| **File-list cap** | 121-file Deep Review fixture | 120 rows, review-heavy file retained, `fileListLimited:true` |
 | **Flow** | `-Action flow` | 512 events, 260 nodes, 242 edges, 5 findings |
 | **Investigate** | `-Action investigate` | 26 peers, 2 findings |
 | **Exposure register** | `-Action av` | 91 events, 2 products, 1 gap |
@@ -79,7 +84,7 @@ local only.
 | **Web - loopback** | `-Action webscan` | 9 findings, grade D, HTTP 200 |
 | **Web - refused target** | `-Action webscan` | 1 finding (`NT-WEB-000`), grade n/a |
 | **Claim check** | `-Action claimcheck` | 4 rows, 7 indicator matches, no lookups |
-| **Engine/UI event kinds** | event dispatch smoke | 70 handled, 0 unhandled |
+| **Engine/UI event kinds** | extracted kind-set compare | 72 UI cases matched 72 engine kinds; 0 missing |
 
 Posture output on the test host:
 
@@ -224,6 +229,10 @@ session history is dropped at 800 keys.
 - IPv4 only for blocking.
 - No packet capture, no inline IPS, no remote agents.
 - Beacon and fan-out heuristics are triage signals, not proof.
+- Deep Review is a deterministic text heuristic, not an LLM, compiler or runtime
+  test. It can miss indirect data flow, generated code, inline comments and design
+  intent. It never executes source, installs a dependency or opens a network
+  connection. It is bounded to 800 lines per file and 4,000 rows per run.
 - The terminal is exactly as powerful as the account that launched it. It is not
   a sandbox and is not intended to be one.
 
@@ -495,7 +504,16 @@ engine actions are `status`, `probe`, `rules`, `scan`, `watch`, `block`,
   PUBLIC HOST** in the UI or pass `-AllowPublic` on the CLI. Smoke: loopback 9
   findings / grade D / HTTP 200; refused target 1 finding / grade n/a.
 - **codeaudit** reads source as text and never runs it; secret values are masked
-  in findings. Smoke: 15 files, 167 findings.
+  in findings. Smoke: 15 files, 167 findings. Optional Deep Review emits
+  `codedeepmeta` and `codeline` rows with role, explanation, comment claim,
+  damage and avoidance fields, all labelled
+  `STATIC TEXT REVIEW / NOT RUNTIME VERIFIED`. It derives the description from
+  supplied text or project metadata and is bounded to 800 lines per file and
+  4,000 rows per run. The clickable file list stays capped at 120, ordered by
+  findings plus review rows in Deep Review so review-only files remain
+  navigable when they fit. Fixture smoke: 2 files, 21 rows, 2 findings, 1
+  possible claim mismatch, 1 high-risk row, secret masked. With Deep Review off
+  the same fixture produced the same two findings and 0 review rows.
 - **investigate** is a read-only socket/DNS/listener review. Smoke: 26 peers,
   2 findings.
 - **triage** normalises exported JSON/NDJSON alerts into a local board.
@@ -564,11 +582,27 @@ bypass, obfuscation or evasion is attempted. The lab exports
 
 ### 12.8 Validation
 
-- Engine and UI event kinds: 70 handled, 0 unhandled.
-- `ui\app.js` parses (JS parse OK), CSS braces balance and all sources are
-  ASCII-only.
-- Validation artifacts: `nw-jsparse.js` in a local test harness folder and the
-  pre-rename backup `netwatch-pre-nettruder.zip`, both kept outside this repo.
+- Engine and UI event kinds: 72 UI cases matched 72 engine kinds; 0 missing.
+- Deep Review UI ran in the real mshta HTA with a 16/16 state harness: description
+  auto-enable, Deep Review off flags, review-only file list, line guide, deep
+  line jump, DEEP GUIDE modal and review-only report export.
+- The real `deepsmoke7` event file was replayed through the HTA event handlers
+  with 11/11 checks: 2 files, 2 findings, 21 review rows, description and
+  principles, line guide, claim mismatch, high-risk row and export enabled.
+- The HTA wrote its own `codeaudit` request JSON; the engine consumed that exact
+  file through `-RequestFile`; the HTA then ingested the produced events with
+  23/23 checks: deep and off request flags, 2 files, 2 findings, 21 review rows,
+  description, line guide, claim mismatch, `***` secret masking, report contents
+  and the unchanged off path. Direct process creation from `mshta` is blocked by
+  the validation host's policy (Run returned `0x800704E1`), so the
+  `mshta -> wscript -> PowerShell` spawn itself could not be exercised here.
+- A 121-file Deep Review fixture emitted 120 `codefile` rows with the
+  review-heavy file retained and `fileListLimited:true`, confirming the
+  findings-plus-review ordering at the cap.
+- `ui\app.js` parses (JS parse OK), CSS braces balance and the code/UI sources
+  are ASCII-only.
+- Validation artifacts are not shipped: the pre-rename backup and the temporary
+  parse/mshta fixtures stay outside this repository.
 
 ---
 

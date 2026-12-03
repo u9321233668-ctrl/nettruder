@@ -36,6 +36,8 @@ param(
     [string]$Url = '',
     [string]$Path = '',
     [string]$Query = '',
+    [string]$Description = '',
+    [switch]$DeepReview,
     [string]$ItemId = '',
     [string]$Decision = '',
     [int]$Hours = 72,
@@ -75,6 +77,8 @@ if (-not [string]::IsNullOrWhiteSpace($RequestFile) -and (Test-Path -LiteralPath
         if ($null -ne $req.url) { $Url = [string]$req.url }
         if ($null -ne $req.path) { $Path = [string]$req.path }
         if ($null -ne $req.query) { $Query = [string]$req.query }
+        if ($null -ne $req.description) { $Description = [string]$req.description }
+        if ($null -ne $req.deepReview) { $DeepReview = [bool]$req.deepReview }
         if ($null -ne $req.itemId) { $ItemId = [string]$req.itemId }
         if ($null -ne $req.decision) { $Decision = [string]$req.decision }
         if ($null -ne $req.claimText) { $ClaimText = [string]$req.claimText }
@@ -2737,6 +2741,131 @@ function Get-CodeRuleSet {
     )
 }
 
+# Deep Review is a deterministic source-text audit. It does not understand code
+# the way a compiler or a human reviewer does. Every row is deliberately labelled
+# as a static text heuristic so it cannot be mistaken for runtime proof.
+function Get-TextTokens {
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return @() }
+    $clean = $Text -replace '[^a-zA-Z0-9_+#.-]+', ' '
+    return @($clean -split '\s+' | Where-Object { $_.Length -ge 3 } | Select-Object -Unique)
+}
+
+function Get-ProjectDescription {
+    param([string]$Root, [string]$Description)
+    if (-not [string]::IsNullOrWhiteSpace($Description)) { return $Description.Trim() }
+    $candidates = @('README.md', 'readme.md', 'README.txt', 'readme.txt', 'DESCRIPTION', 'package.json', 'pyproject.toml', 'setup.py')
+    foreach ($name in $candidates) {
+        $p = Join-Path $Root $name
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }
+        $raw = Get-Content -LiteralPath $p -Raw -ErrorAction SilentlyContinue
+        if ([string]::IsNullOrWhiteSpace($raw)) { continue }
+        if ($name -eq 'package.json') {
+            $m = [regex]::Match($raw, '"description"\s*:\s*"([^"]+)"')
+            if ($m.Success) { return $m.Groups[1].Value.Trim() }
+        } elseif ($name -eq 'pyproject.toml' -or $name -eq 'setup.py') {
+            $m = [regex]::Match($raw, '(?im)^\s*description\s*=\s*["'']([^"'']+)["'']')
+            if ($m.Success) { return $m.Groups[1].Value.Trim() }
+        } else {
+            $sb = New-Object System.Text.StringBuilder
+            foreach ($line in @($raw -split '\r?\n')) {
+                $t = [string]$line
+                $t = $t.Trim()
+                if ($t.Length -eq 0 -or $t -match '^#{1,6}\s') { continue }
+                [void]$sb.Append($t + ' ')
+                if ($sb.Length -gt 900) { break }
+            }
+            $desc = ([string]$sb.ToString()).Trim()
+            if ($desc.Length -gt 900) { $desc = $desc.Substring(0, 900) + '...' }
+            if ($desc.Length -ge 40) { return $desc }
+        }
+    }
+    return 'No project description was supplied. Comments were checked for internal consistency only, not against an external claim.'
+}
+
+function Get-DeepComment {
+    param([string]$Line, [string]$Lang)
+    $s = [string]$Line
+    $out = ''
+    if ($s -match '^\s*(//+|#+|;+|%+|--+|/\*+|<#+)\s*(.*)$') { $out = $Matches[2] }
+    elseif ($s -match '<!--\s*(.*?)\s*-->') { $out = $Matches[1] }
+    elseif ($s -match '/\*\s*(.*?)\s*\*/') { $out = $Matches[1] }
+    elseif ($s -match '\s//\s?(.*)$') { $out = $Matches[1] }
+    elseif ($s -match '\s#\s+(.*)$') { $out = $Matches[1] }
+    elseif ($s -match '^\s*\*\s?(.*)$') { $out = $Matches[1] }
+    if ($out) { $out = $out -replace '\*/\s*$', '' }
+    return ([string]$out).Trim()
+}
+
+function Get-DeepLineRole {
+    param([string]$Line, [string]$Lang)
+    $rules = @(
+        @{ rx = '(?i)^\s*(//+|#+|;+|%+|--+|/\*+|\*|<!--|<#+)'; role = 'comment / documentation'; risk = 'none'; explanation = 'Textual clue: the line starts with a comment marker. It states intent; it does not prove the code follows it.'; avoid = 'Treat comments as claims to verify against nearby code. Do not change a control because a comment says it is safe.'; damage = 'A stale comment can create false assurance and lead to unsafe edits.' }
+        @{ rx = '(?i)\b(Remove-Item|rm\s+-rf|unlink\w*|rmdir\w*|shutil\.(rmtree|move)|os\.(remove|unlink)\w*|fs\.(unlink|rm|rmdir)\w*|DROP\s+TABLE|TRUNCATE|DELETE\s+FROM)\b'; role = 'destructive file or database operation'; risk = 'high'; explanation = 'Textual clue: this line contains a delete, remove, drop or truncate operation. It may permanently remove data.'; avoid = 'Read the target path or query, require explicit confirmation, keep a backup, and test only in an isolated copy first.'; damage = 'Data loss, broken installs, downtime and recovery cost.' }
+        @{ rx = '(?i)\b(exec|spawn|child_process|subprocess|system\(|popen|shell_exec|Runtime\.getRuntime|Start-Process|Invoke-Expression|iex)\b'; role = 'process or code execution'; risk = 'high'; explanation = 'Textual clue: this line can start another program or evaluate a string as code.'; avoid = 'Use a fixed binary with an argument allowlist, avoid shell interpretation, and run in a sandbox with least privilege.'; damage = 'Host compromise, lateral movement, accidental command execution and audit noise.' }
+        @{ rx = '(?i)\b(verify\s*=\s*false|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|disable-web-security|alg\s*[:=]\s*none)\b'; role = 'security control disabled'; risk = 'high'; explanation = 'Textual clue: this line appears to turn off a verification or isolation control.'; avoid = 'Fix the certificate, origin or policy problem instead of disabling the control. Require an explicit exception with an owner and expiry.'; damage = 'Interception, forged identities, data exposure and loss of trust.' }
+        @{ rx = '(?i)\b(eval|new\s+Function|document\.write|innerHTML|dangerouslySetInnerHTML)\b'; role = 'dynamic code or DOM injection surface'; risk = 'high'; explanation = 'Textual clue: this line can turn strings into code or markup.'; avoid = 'Use data structures, textContent or a maintained sanitiser. Never pass untrusted input into these APIs.'; damage = 'Script injection, session theft, defacement and credential phishing.' }
+        @{ rx = '(?i)\b(password|passwd|secret|api[_-]?key|access[_-]?key|token|credential|jwt|auth)\b'; role = 'authentication or secret handling'; risk = 'med'; explanation = 'Textual clue: this line mentions credentials, tokens or authentication material.'; avoid = 'Use a secret manager, short-lived credentials, least privilege and masked logging. Never print secret values.'; damage = 'Account takeover, cloud key abuse, privacy loss and incident response cost.' }
+        @{ rx = '(?i)\b(send|fetch|http|https|axios|requests\.|urllib|socket|XMLHttpRequest|WebClient|Invoke-WebRequest|curl|wget|postMessage)\b'; role = 'network I/O'; risk = 'med'; explanation = 'Textual clue: this line appears to send or receive data over a network.'; avoid = 'Allowlist destinations, keep consoles and agents off the public internet, and verify that no secret or personal data leaves the host.'; damage = 'Data exfiltration, tracking, unintended calls and regulatory exposure.' }
+        @{ rx = '(?i)\b(writeFile|writeFileSync|fs\.write|open\([^)]*[wa]|fwrite|INSERT\s+INTO|UPDATE\s+|CREATE\s+TABLE|ALTER\s+|Set-Content|Add-Content|Out-File)\b'; role = 'state-changing file or database write'; risk = 'med'; explanation = 'Textual clue: this line appears to write or modify persistent state.'; avoid = 'Validate the destination, use transactions or backups where possible, and require explicit confirmation for production paths.'; damage = 'Data corruption, partial writes, config drift and rollback cost.' }
+        @{ rx = '(?i)\b(console\.log|print\(|Write-Output|logging|logger|audit)\b'; role = 'logging or output'; risk = 'low'; explanation = 'Textual clue: this line emits information to a console or log.'; avoid = 'Redact secrets and personal data at the logger. Keep logs local unless export is explicitly intended.'; damage = 'Secret leakage, noisy logs and privacy exposure.' }
+        @{ rx = '(?i)\b(import|require\(|from\s+[A-Za-z_]|include|use\s+[A-Z]|#include|using\s+[A-Z])\b'; role = 'dependency or import'; risk = 'low'; explanation = 'Textual clue: this line loads a module, library or header.'; avoid = 'Check dependency provenance and pin trusted versions. Do not install anything from this review.'; damage = 'Supply-chain risk and unexpected code loading.' }
+        @{ rx = '(?i)\b(class|function|def\s|sub\s|func\s|interface|struct|enum)\b'; role = 'declaration'; risk = 'low'; explanation = 'Textual clue: this line declares a class, function or type. It defines structure; it does not itself prove the body is safe.'; avoid = 'Read the whole declaration body and trace callers before relying on its name.'; damage = 'Misleading names can hide unsafe behaviour inside a helper.' }
+        @{ rx = '(?i)\b(if|else|for|while|switch|case|try|catch|finally|foreach|do)\b'; role = 'control flow or error handling'; risk = 'low'; explanation = 'Textual clue: this line controls branching, repetition or error handling.'; avoid = 'Check every path, especially error paths, for skipped validation and silent failure.'; damage = 'Validation bypass, silent data loss or unhandled failure.' }
+        @{ rx = '(?i)\b(test|describe\(|it\(|assert|expect\(|pytest|unittest)\b'; role = 'test or assertion'; risk = 'low'; explanation = 'Textual clue: this line is probably part of a test or assertion.'; avoid = 'Check that tests exercise failure paths and do not use production data.'; damage = 'False confidence and accidental use of production data.' }
+        @{ rx = '(?i)\b(return|yield|echo|res\.|response\.)\b'; role = 'return or output'; risk = 'low'; explanation = 'Textual clue: this line returns a value or writes a response.'; avoid = 'Check what data is exposed in the return value or response body.'; damage = 'Information disclosure and leaked internal detail.' }
+    )
+    foreach ($r in $rules) {
+        if ([regex]::IsMatch($Line, $r.rx)) { return $r }
+    }
+    return @{
+        role = 'statement / call - manual review needed'; risk = 'unknown';
+        explanation = 'No specific textual clue matched. The line may still be important; static heuristics cannot honestly explain its intent.';
+        avoid = 'Read the surrounding function and call chain before changing or running anything.';
+        damage = 'Unknown until data flow, caller and runtime context are reviewed.'
+    }
+}
+
+function Get-CommentClaimCheck {
+    param([string]$Comment, [string]$Risk, [string[]]$DescTokens)
+    $comment = [string]$Comment
+    if ([string]::IsNullOrWhiteSpace($comment)) {
+        return @{ status = 'NO COMMENT'; note = 'No comment on this line. Nothing was checked beyond the code text.' }
+    }
+    $tokens = @(Get-TextTokens $comment)
+    $desc = @($DescTokens)
+    $shared = New-Object System.Collections.ArrayList
+    foreach ($t in $tokens) { if ($desc -contains $t) { [void]$shared.Add($t) } }
+    $lower = $comment.ToLowerInvariant()
+    $safeClaims = @('read-only', 'read only', 'no network', 'never sends', 'does not send', 'never writes', 'does not write', 'non-destructive', 'safe', 'harmless', 'no damage')
+    $claimsSafe = $false
+    foreach ($c in $safeClaims) { if ($lower.Contains($c)) { $claimsSafe = $true; break } }
+    if ($claimsSafe -and ($Risk -eq 'high' -or $Risk -eq 'med')) {
+        return @{ status = 'POSSIBLE CLAIM MISMATCH'; note = 'The comment uses a safe/read-only claim, but the code line has a higher-risk textual clue. Verify the comment against the real data flow.' }
+    }
+    if ($shared.Count -gt 0) {
+        $shown = @($shared | Select-Object -First 8)
+        return @{ status = 'SHARES DESCRIPTION TERMS'; note = 'Comment overlaps the supplied description on: ' + ($shown -join ', ') + '.' }
+    }
+    if ($desc.Count -gt 0) {
+        return @{ status = 'NO DESCRIPTION OVERLAP'; note = 'This comment shares no meaningful term with the supplied description. It may be stale, local, or about a different concern.' }
+    }
+    return @{ status = 'INTERNAL REVIEW ONLY'; note = 'No usable project description was available; only the comment text itself was reviewed.' }
+}
+
+function Get-DeepReasoningPrinciples {
+    return @(
+        'Separate claims from behaviour: comments and descriptions are statements to verify, not controls.',
+        'Before any risky action, name the asset, the data touched, the blast radius, and the rollback path.',
+        'Prefer read-only checks; require explicit permission for writes, deletion, execution, network egress and credential use.',
+        'Bound scope with allowlists, isolated labs, least privilege and short-lived credentials.',
+        'Estimate damage in four columns: confidentiality, integrity, availability and recovery cost.',
+        'Treat every static result as a lead. Confirm callers, data flow and runtime settings with source review.',
+        'Never print secret values in reports; mask them before display or export.',
+        'If a line cannot be explained honestly, mark it for manual review instead of guessing.'
+    )
+}
+
 function Invoke-CodeAudit {
     $root = $Path
     if ([string]::IsNullOrWhiteSpace($root)) { $root = Split-Path -Parent $script:EngineDir }
@@ -2746,6 +2875,22 @@ function Invoke-CodeAudit {
         return
     }
     try { $root = (Resolve-Path -LiteralPath $root).Path } catch { }
+    $deep = [bool]($DeepReview -or -not [string]::IsNullOrWhiteSpace($Description))
+    $descriptionText = ''
+    $descTokens = @()
+    $reviewRows = New-Object System.Collections.ArrayList
+    $reviewPerFile = 800
+    $reviewTotal = 4000
+    if ($deep) {
+        $descriptionText = Get-ProjectDescription -Root $root -Description $Description
+        $descTokens = @(Get-TextTokens $descriptionText)
+        Write-Evt 'codedeepmeta' 'info' '' @{
+            description = $descriptionText
+            descriptionTokens = $descTokens.Count
+            policy = 'Line explanations are static text heuristics, not runtime proof. Comments are claims to verify. No source is executed.'
+            principles = @(Get-DeepReasoningPrinciples)
+        }
+    }
     $exts = @('.js', '.jsx', '.ts', '.tsx', '.html', '.htm', '.hta', '.py', '.php', '.rb', '.java', '.cs', '.go', '.ps1', '.json', '.yml', '.yaml', '.xml', '.config', '.env', '.ini', '.md', '.txt', '.c', '.h', '.cpp', '.hpp', '.cc', '.cxx')
     $skip = '\\(node_modules|\.git|bin|obj|dist|build|vendor|runs|lab|state|audit|logs|\.venv|venv|__pycache__|\.next|coverage|\.cache)\\'
     $maxFiles = 1500
@@ -2767,6 +2912,9 @@ function Invoke-CodeAudit {
     $languages = @{}
     $fileRows = New-Object System.Collections.ArrayList
     $limitHit = $false
+    $fileListLimited = $false
+    $claimMismatchCount = 0
+    $deepHighRiskCount = 0
 
     Write-Audit 'codeaudit' ('Static code review ({0} file(s))' -f $files.Count) @{ path = $root }
     Write-Evt 'log' 'ok' ('Code audit start - ' + $root + ' (' + [string]$files.Count + ' file(s))')
@@ -2791,6 +2939,7 @@ function Invoke-CodeAudit {
         $secretFile = [bool]($f.Name -match '(?i)^(\.env|id_rsa|id_dsa|id_ecdsa|id_ed25519|.*\.(pem|pfx|p12|kdbx|key)|credentials.*|secrets.*)$')
         $fileFindings = 0
         $fileHits = New-Object System.Collections.ArrayList
+        $fileReviewRows = New-Object System.Collections.ArrayList
         if ($secretFile) {
             $key = 'NT-CODE-FILE|' + $rel
             if (-not $seen.ContainsKey($key)) {
@@ -2839,6 +2988,30 @@ function Invoke-CodeAudit {
             }
             if ($limitHit) { break }
         }
+
+        if ($deep -and -not $secretFile -and $reviewRows.Count -lt $reviewTotal) {
+            $reviewEnd = [Math]::Min($lines.Count, $reviewPerFile)
+            for ($ri = 0; $ri -lt $reviewEnd; $ri++) {
+                if ($reviewRows.Count -ge $reviewTotal) { break }
+                $rline = [string]$lines[$ri]
+                if ([string]::IsNullOrWhiteSpace($rline)) { continue }
+                $comment = Get-DeepComment -Line $rline -Lang $lang
+                $role = Get-DeepLineRole -Line $rline -Lang $lang
+                $claim = Get-CommentClaimCheck -Comment $comment -Risk ([string]$role.risk) -DescTokens $descTokens
+                $row = @{
+                    path = $rel; line = ($ri + 1); text = (Get-MaskedText $rline 240)
+                    role = [string]$role.role; explanation = [string]$role.explanation
+                    risk = [string]$role.risk; avoid = [string]$role.avoid; damage = [string]$role.damage
+                    comment = $comment; claim = [string]$claim.status; claimNote = [string]$claim.note
+                    state = 'STATIC TEXT REVIEW / NOT RUNTIME VERIFIED'
+                }
+                [void]$reviewRows.Add($row)
+                [void]$fileReviewRows.Add($row)
+                if ($claim.status -eq 'POSSIBLE CLAIM MISMATCH') { $claimMismatchCount++ }
+                if ($role.risk -eq 'high') { $deepHighRiskCount++ }
+            }
+        }
+
         $contentLines = New-Object System.Collections.ArrayList
         $contentLimit = 4000
         if (-not $secretFile) {
@@ -2847,9 +3020,10 @@ function Invoke-CodeAudit {
                 [void]$contentLines.Add((Get-MaskedText ([string]$lines[$li]) 800))
             }
         }
-        if ($fileFindings -gt 0) {
+        if ($fileFindings -gt 0 -or $fileReviewRows.Count -gt 0) {
             [void]$fileRows.Add(@{
                 path = $rel; lang = $lang; lines = $lines.Count; findings = $fileFindings
+                reviewLines = $fileReviewRows.Count
                 hits = @($fileHits); content = @($contentLines)
                 contentWithheld = $secretFile
                 contentTruncated = ($lines.Count -gt $contentLimit)
@@ -2864,6 +3038,12 @@ function Invoke-CodeAudit {
     $langRows = @()
     foreach ($k in $languages.Keys) { $langRows += @{ name = $k; count = $languages[$k] } }
 
+    if ($deep) {
+        $fileOrder = @($fileRows | Sort-Object -Property @{ Expression = { [int]$_.findings + [int]$_.reviewLines }; Descending = $true }, @{ Expression = { $_.path }; Descending = $false })
+    } else {
+        $fileOrder = @($fileRows | Sort-Object -Property @{ Expression = { [int]$_.findings }; Descending = $true }, @{ Expression = { $_.path }; Descending = $false })
+    }
+    $fileListLimited = ($fileOrder.Count -gt 120)
     Write-Evt 'codemeta' 'info' '' @{
         path = $root
         files = $files.Count
@@ -2878,19 +3058,30 @@ function Invoke-CodeAudit {
         low = $bySev.low
         info = $bySev.info
         languages = @($langRows)
+        deep = $deep
+        description = $descriptionText
+        reviewLines = $reviewRows.Count
+        claimMismatches = $claimMismatchCount
+        deepHighRisk = $deepHighRiskCount
+        fileListLimited = $fileListLimited
         policy = 'Static, read-only review of local files. No source is executed, no dependency is installed, and no secret value is printed in full.'
     }
-    foreach ($fr in @($fileRows | Sort-Object { $_.findings } -Descending | Select-Object -First 120)) {
+    foreach ($fr in @($fileOrder | Select-Object -First 120)) {
         Write-Evt 'codefile' 'info' '' $fr
     }
     foreach ($x in ($findings | Sort-Object { $_.sev })) {
         Write-Evt 'codefinding' 'warn' $x.title $x
     }
-    Write-Evt 'log' $(if ($findings.Count -gt 0) { 'warn' } else { 'ok' }) ('Code audit - ' + [string]$scanned + ' file(s), ' + [string]$findings.Count + ' finding(s), ' + [string]$bySev.high + ' high')
-    Write-Audit 'codeaudit' ('Static review finished ({0} finding(s))' -f $findings.Count) @{ path = $root; scanned = $scanned }
-    Write-Evt 'done' 'ok' ('Code audit finished - ' + [string]$findings.Count + ' finding(s)') @{
+    foreach ($rr in $reviewRows) {
+        Write-Evt 'codeline' 'info' '' $rr
+    }
+    Write-Evt 'log' $(if ($findings.Count -gt 0) { 'warn' } else { 'ok' }) ('Code audit - ' + [string]$scanned + ' file(s), ' + [string]$findings.Count + ' finding(s), ' + [string]$bySev.high + ' high, ' + [string]$reviewRows.Count + ' review line(s)')
+    Write-Audit 'codeaudit' ('Static review finished ({0} finding(s), {1} review line(s))' -f $findings.Count, $reviewRows.Count) @{ path = $root; scanned = $scanned; deep = $deep }
+    Write-Evt 'done' 'ok' ('Code audit finished - ' + [string]$findings.Count + ' finding(s), ' + [string]$reviewRows.Count + ' review line(s)') @{
         phase = 'codeaudit'; path = $root; files = $files.Count; scanned = $scanned
         findings = $findings.Count; high = $bySev.high; med = $bySev.med; low = $bySev.low; info = $bySev.info
+        deep = $deep; reviewLines = $reviewRows.Count; claimMismatches = $claimMismatchCount; deepHighRisk = $deepHighRiskCount
+        fileListLimited = $fileListLimited
     }
 }
 

@@ -2003,6 +2003,61 @@ textarea.sitereport:focus { outline: none; border-color: #35f0a0; }
 /* Code audit filters, richer findings and edit handoff. */
 .codefilters select { min-width: 138px; }
 .codefilters .procsearch { width: 220px; height: 26px; }
+.codefilters .deepdesc { flex: 1 1 260px; width: auto; min-width: 160px; }
+.reviewhead {
+  margin: 3px 0 6px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 10px;
+  color: #9df7cf;
+}
+.deepstate {
+  display: inline-block;
+  margin: 2px 3px 3px 0;
+  padding: 0 5px;
+  border: 1px solid #23414f;
+  background: #081016;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: #9df7cf;
+}
+.deepstate.risk-high { border-color: rgba(255,61,94,0.6); color: #ff9aac; }
+.deepstate.risk-med { border-color: rgba(255,176,32,0.55); color: #ffc55e; }
+.deepstate.risk-low { border-color: rgba(56,189,248,0.5); color: #7acbf2; }
+.deeprows {
+  max-height: 230px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -ms-overflow-style: scrollbar;
+  margin: 4px 0 7px;
+  border: 1px solid #14222c;
+  background: #050a0e;
+}
+.deeprow {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 3px 5px;
+  border: 0;
+  border-bottom: 1px solid #101c24;
+  border-left: 3px solid #27414e;
+  background: transparent;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 9.5px;
+  color: #8ba2b0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.deeprow:hover { background: #0d1a23; color: #c9e6f2; }
+.deeprow.sel { border-left-color: #35f0a0; background: rgba(53,240,160,0.12); color: #e6f7ff; }
+.deeprow.risk-high { border-left-color: #ff3d5e; }
+.deeprow.risk-med { border-left-color: #ffb020; }
+.deeprow.risk-low { border-left-color: #38bdf8; }
+.deeprow .dline { display: inline-block; width: 50px; color: #9df7cf; }
+.deeprow .drisk { display: inline-block; width: 46px; color: #ffd18a; }
+.deeprow .drole { display: inline-block; max-width: 160px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.deeprow .dclaim { margin-left: 5px; padding: 0 3px; border: 1px solid rgba(255,61,94,0.5); color: #ff9aac; }
 .cfbadges { display: inline-block; margin: 3px 0 0; }
 .cfbadges span {
   display: inline-block;

@@ -88,7 +88,7 @@ everything an operator does with it.
 | 01 SWEEP | Only authorised ranges. Prefer a single known IP first. A connect scan is visible by design; do not expect stealth. |
 | 02 PROCESS FLOW | Read-only. Use findings as triage context, never as proof of compromise. |
 | 03 WEB RISK | Loopback/private by default; tick **ALLOW PUBLIC HOST** only with authorisation. GET/OPTIONS only; ZAP stays a copyable recipe. The extension report import is a manual, in-memory paste; it reads no profile, file or network and rejects secret-like text. |
-| 04 CODE AUDIT | Read-only default. Keep **WRITE MODE OFF**; enable it only with intent, review the backup, and treat raw run files as sensitive. |
+| 04 CODE AUDIT | Read-only default. Keep **WRITE MODE OFF**; enable it only with intent, review the backup, and treat raw run files as sensitive. Deep Review is text-only heuristics: read `POSSIBLE CLAIM MISMATCH` as a prompt to trace data flow, not proof. |
 | 05 THREATS | Read-only. Open Task Manager and the firewall console for follow-up; NetTruder changes nothing here. |
 | 06 TRIAGE | Decisions stay local; never expect the upstream alert system to be changed. |
 | 07 EXPOSURE | Record blocks as evidence. Do not re-run a blocked action or try to get around it. |
@@ -129,6 +129,7 @@ A core practice is to read a label together with its basis.
 | `CONTENT GAP` / `NETWORK GAP` | Script-block content or egress visibility is missing; the technique may still be partly visible. |
 | `LINUX GAP` / `NOT EVALUATED` | The Windows host cannot see the Linux/Unix side, or the source subject is not a host binary (for example, the HEVD `Source Review` entries). Not a clean result. |
 | `STATIC LEAD / NOT RUNTIME VERIFIED` | A code or kernel-source finding is a review lead with a checklist, not proof of exploitability. |
+| `STATIC TEXT REVIEW / NOT RUNTIME VERIFIED` | A Deep Review row is a deterministic text clue about one line, not a compiler verdict, runtime result or statement of intent. |
 
 Other evidence rules worth keeping:
 
@@ -510,6 +511,9 @@ T1218.005, and Microsoft's *Understand App Control script enforcement*.
 - Research scores telemetry coverage, not exploitability.
 - Code, kernel-source and WinDbg material is static; NetTruder does not execute
   source, load a driver, attach to a kernel or run debugger commands.
+- Deep Review uses deterministic text heuristics. It can miss indirect data
+  flow, generated code, inline comments and design intent; it does not replace a
+  human review or a runtime test.
 - The terminal is exactly as powerful as the account that launched it.
 
 See `README.md` for module details and `RESEARCH.md` for the test read-out.

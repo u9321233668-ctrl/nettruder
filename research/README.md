@@ -498,10 +498,15 @@ Linux/Unix; a recorded block is positive control evidence and never upgrades a
 coverage gap to `OK`.
 
 Supporting smoke results: status `migrated:41`, `adminGroup:true`,
-`tokenElevated:false`; 70 engine/UI event kinds handled and 0 unhandled; JS
-parse OK; CSS braces balanced; all sources ASCII-only. Validation artifacts are
-`nw-jsparse.js` and the pre-rename backup `netwatch-pre-nettruder.zip`, both
-kept in a local test harness folder outside this repository.
+`tokenElevated:false`; 72 UI cases matched 72 engine event kinds with 0 missing;
+JS parse OK; CSS braces balanced; code/UI sources ASCII-only. Deep Review fixture: 2
+files, 21 review rows, 2 findings, 1 possible claim mismatch, 1 high-risk row,
+secret masked; Deep Review off produced the same two findings and 0 review
+rows. The real mshta HTA passed a 16/16 Deep Review state harness, an 11/11
+replay of the final event stream, and a 23/23 cross-boundary run where the HTA
+wrote the request, the engine consumed it via `-RequestFile`, and the HTA
+ingested the events. Validation artifacts are not shipped: the pre-rename backup
+and the temporary parse/mshta fixtures stay outside this repository.
 
 ## Limitations
 

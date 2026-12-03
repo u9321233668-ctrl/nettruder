@@ -114,9 +114,10 @@ to a direct PowerShell call to get a window open.
 The engine works without the UI. Either write a request file and call
 `engine\invoke.cmd request.json`, or call `NetTruder.ps1` directly with
 parameters such as `-Action status`, `-Action scan -Targets 192.168.1.0/24`,
-`-Action codeaudit -Path <folder>`, `-Action research`, `-Action webscan -Url
-<loopback URL>`, `-Action pslog`, `-Action claimcheck -ClaimText <text>` or
-`-Action datapurge`. The action list is in
+`-Action codeaudit -Path <folder>`, `-Action codeaudit -Path <folder>
+-DeepReview -Description "<program description>"`, `-Action research`,
+`-Action webscan -Url <loopback URL>`, `-Action pslog`,
+`-Action claimcheck -ClaimText <text>` or `-Action datapurge`. The action list is in
 `README.md`. The event stream can be read with `Get-Content ... |
 ConvertFrom-Json`, and a run can be stopped by creating its `.stop` file. The
 CLI is how the engine is validated without relying on a WSH-launched window.
@@ -231,6 +232,29 @@ exports a text report and opens the selected file in an external editor. The
 file inspector shows line-numbered masked source, coloured hit rows, gutter
 markers, GO LINE, hit tabs, per-file severity counts and a function index.
 Copy actions are review-only handoff tools.
+
+**Deep Review** is an optional deterministic text layer inside the same module.
+`DEEP REVIEW ON`, or a nonblank description, asks the engine to derive a program
+description (supplied text first, then `README.md`, `README.txt`, `DESCRIPTION`,
+`package.json`, `pyproject.toml` or `setup.py`) and explain each nonblank line.
+The engine emits `codedeepmeta` before `codemeta`, then `codefile`,
+`codefinding`, one `codeline` per review row and `done`. Each review row carries
+`path`, `line`, masked `text`, `role`, `explanation`, `risk`, `comment`, `claim`,
+`claimNote`, `damage`, `avoid` and a fixed
+`STATIC TEXT REVIEW / NOT RUNTIME VERIFIED` state.
+
+The line guide in the file inspector shows the selected line's masked text,
+role, explanation, comment check, possible damage and how to avoid it, with a
+jump index for the rest of the file. A comment that claims `read-only`, `safe`,
+`no network` or similar on a medium/high textual-risk line is marked
+`POSSIBLE CLAIM MISMATCH`; that is a request to trace the data flow, not a
+finding of wrongdoing. The heuristics are not an LLM, compiler or runtime test.
+They can miss generated code, indirect data flow and inline comments. Deep
+Review never executes source, installs a dependency or opens a network
+connection. It is bounded to 800 lines per file and 4,000 review rows per run.
+The clickable file list is capped at 120 and, in Deep Review, ordered by
+findings plus review rows so review-only files stay navigable when they fit.
+With Deep Review off, the original static audit path is unchanged.
 
 `WRITE MODE OFF` is the default and resets on every audit and restart. Turning
 it on requires confirmation; fetching raw source requires another confirmation;
@@ -551,11 +575,12 @@ browser profiles are never deleted by this tool.
 ## 8. Validation and known limits
 
 The local validation harness checks PowerShell AST parse, CSS brace balance and
-absence of modern CSS constructs, ASCII-only sources, and engine/UI event kind
-coverage. Catalog JSON is parsed and the HEVD helper's `check` action verifies
-its entries and scenarios. Browser-side JavaScript is parse-checked in an
-in-app browser harness because Node is not installed. The engine can also be
-exercised through its CLI without the HTA.
+absence of modern CSS constructs, ASCII-only code/UI sources, and engine/UI
+event kind coverage. Catalog JSON is parsed and the HEVD helper's `check` action
+verifies its entries and scenarios. Browser-side JavaScript is parse-checked
+with a local Node executable supplied by the test host, and the real HTA is
+exercised with temporary mshta harnesses. The engine can also be exercised
+through its CLI without the HTA.
 
 Known limits:
 

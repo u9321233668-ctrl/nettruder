@@ -82,6 +82,7 @@ var S = {
     meta: null, files: [], findings: [], selected: -1, fileSelected: '', fileFilter: '',
     sevFilter: '', search: '', sort: 'sev', functions: [], funcPath: '', selectedFunction: -1,
     activeLine: 0,
+    review: [], deepMeta: null, description: '',
     raw: null, rawMode: false, rawDirty: false, writeEnabled: false, writeBusy: false,
     lastWrite: '', hevd: false, dirty: false
   },
@@ -453,9 +454,11 @@ function handleLine(st, raw) {
     case 'webflow': if (e.d) { S.web.flows[e.d.url] = e.d; S.web.dirty = true; } break;
     case 'webfinding': if (e.d) { S.web.findings.push(e.d); S.web.dirty = true; } break;
     case 'zap': if (e.d && !S.web.zap) { S.web.zap = e.d; S.web.dirty = true; } break;
-    case 'codemeta': S.code.meta = e.d; S.code.files = []; S.code.findings = []; S.code.viewMap = []; S.code.selected = -1; S.code.fileSelected = ''; S.code.fileFilter = ''; S.code.sevFilter = ''; S.code.search = ''; S.code.functions = []; S.code.funcPath = ''; S.code.selectedFunction = -1; S.code.activeLine = 0; S.code.raw = null; S.code.rawMode = false; S.code.rawDirty = false; S.code.writeEnabled = false; S.code.writeBusy = false; S.code.lastWrite = ''; S.code.dirty = true; break;
+    case 'codedeepmeta': S.code.deepMeta = e.d; if (e.d && e.d.description) { S.code.description = e.d.description; } S.code.dirty = true; break;
+    case 'codemeta': S.code.meta = e.d; S.code.files = []; S.code.findings = []; S.code.review = []; S.code.viewMap = []; S.code.selected = -1; S.code.fileSelected = ''; S.code.fileFilter = ''; S.code.sevFilter = ''; S.code.search = ''; S.code.functions = []; S.code.funcPath = ''; S.code.selectedFunction = -1; S.code.activeLine = 0; S.code.description = (e.d && e.d.description) || S.code.description; if (e.d && !e.d.deep) { S.code.deepMeta = null; } S.code.raw = null; S.code.rawMode = false; S.code.rawDirty = false; S.code.writeEnabled = false; S.code.writeBusy = false; S.code.lastWrite = ''; S.code.dirty = true; break;
     case 'codefile': if (e.d) { S.code.files.push(e.d); S.code.dirty = true; } break;
     case 'codefinding': if (e.d) { S.code.findings.push(e.d); S.code.dirty = true; } break;
+    case 'codeline': if (e.d) { S.code.review.push(e.d); S.code.dirty = true; } break;
     case 'coderaw': onCodeRaw(e.d); break;
     case 'codewrite': onCodeWrite(e.d); break;
     case 'invmeta': S.inv.meta = e.d; S.inv.dirty = true; break;
@@ -810,7 +813,10 @@ function onDone(st, e) {
   }
   if (d.phase === 'codeaudit') {
     S.code.dirty = true;
-    if (el('codeState')) { el('codeState').innerHTML = e.lvl === 'err' ? 'FAILED' : (d.files || 0) + ' FILES'; }
+    if (el('codeState')) {
+      var reviewTail = (d.reviewLines || S.code.review.length) ? ' / ' + (d.reviewLines || S.code.review.length) + ' LINES' : '';
+      el('codeState').innerHTML = e.lvl === 'err' ? 'FAILED' : (d.files || 0) + ' FILES' + reviewTail;
+    }
     if (el('btnCodeRun')) { el('btnCodeRun').disabled = false; }
     renderCode();
   }
@@ -3034,12 +3040,28 @@ function showZapRecipe() {
 function runCodeAudit() {
   if (S.streams.code && !S.streams.code.done) { return; }
   var path = el('codePath') ? el('codePath').value : '';
+  var description = el('codeDescription') ? el('codeDescription').value : '';
+  var deep = !!(el('codeDeepMode') && el('codeDeepMode').value === 'on');
+  if (description) {
+    deep = true;
+    if (el('codeDeepMode')) { el('codeDeepMode').value = 'on'; }
+  }
+  var args = {};
+  if (path) { args.path = path; }
+  if (deep) { args.deepReview = true; }
+  if (description) { args.description = description; }
   S.code.hevd = !!(path && path.toLowerCase().indexOf('hevd-source') >= 0);
+  S.code.review = [];
+  S.code.deepMeta = null;
+  S.code.description = description;
   resetCodeWriteMode();
   if (el('btnCodeRun')) { el('btnCodeRun').disabled = true; }
-  if (el('codeState')) { el('codeState').innerHTML = 'READING'; }
+  if (el('codeState')) { el('codeState').innerHTML = deep ? 'DEEP READING' : 'READING'; }
   pushConsole('dim', 'Static code review - files are read, never executed.', 'code');
-  startStream('code', 'codeaudit', path ? { path: path } : {});
+  if (deep) {
+    pushConsole('dim', 'Deep Review ON - line explanations are static text heuristics, not runtime proof.', 'code');
+  }
+  startStream('code', 'codeaudit', args);
 }
 
 /* -------------------------------- HEVD lab ------------------------------- */
@@ -3458,7 +3480,8 @@ function syncCodeToolbar() {
   if (el('codeSort')) { el('codeSort').value = S.code.sort || 'sev'; }
   var hasFile = !!findCodeFile(S.code.fileSelected);
   var hasFindings = S.code.findings.length > 0;
-  if (el('btnCodeExport')) { el('btnCodeExport').disabled = !hasFindings; }
+  var hasReview = !!(S.code.review && S.code.review.length);
+  if (el('btnCodeExport')) { el('btnCodeExport').disabled = !hasFindings && !hasReview; }
   if (el('btnCodeExternal')) { el('btnCodeExternal').disabled = !hasFile; }
   var wm = el('btnCodeWriteMode');
   if (wm) {
@@ -3486,7 +3509,13 @@ function renderCode() {
     out.push('<span class="rsum"><b>RULES</b>' + (m.rules || 0) + '</span>');
     out.push('<span class="rsum dim"><b>SKIPPED</b>' + (m.skipped || 0) + '</span>');
     out.push('<span class="rsum dim"><b>LANGS</b>' + ((m.languages && m.languages.length) || 0) + '</span>');
+    if (m.deep) {
+      out.push('<span class="rsum"><b>REVIEW</b>' + (m.reviewLines || S.code.review.length) + '</span>');
+      out.push('<span class="rsum warn"><b>HIGH REVIEW</b>' + (m.deepHighRisk || 0) + '</span>');
+      out.push('<span class="rsum bad"><b>CLAIM?</b>' + (m.claimMismatches || 0) + '</span>');
+    }
     if (m.limitHit) { out.push('<span class="rsum warn"><b>LIMIT</b>250 findings</span>'); }
+    if (m.fileListLimited) { out.push('<span class="rsum warn"><b>LIMIT</b>120 files</span>'); }
     out.push('<span class="rsum dim">' + esc(clipText(m.policy || 'STATIC REVIEW', 110)) + '</span>');
     summ.innerHTML = out.join('');
   }
@@ -3495,7 +3524,7 @@ function renderCode() {
   var fileScroll = fb ? fb.scrollTop : 0, findScroll = ff ? ff.scrollTop : 0;
   if (fb) {
     if (!S.code.files.length) {
-      fb.innerHTML = '<div class="empty small" id="codeEmpty">RUN THE AUDIT TO LIST FILES WITH FINDINGS</div>';
+      fb.innerHTML = '<div class="empty small" id="codeEmpty">RUN THE AUDIT TO LIST FILES WITH FINDINGS OR DEEP REVIEW ROWS</div>';
     } else {
       var fh = ['<div class="cfile' + (S.code.fileSelected ? '' : ' sel') + '" data-file="">'
         + '<b>ALL FILES</b>' + codeStatsText('')
@@ -3506,6 +3535,7 @@ function renderCode() {
         fh.push('<div class="cfile' + (S.code.fileSelected === r.path ? ' sel' : '') + '" data-file="' + esc(r.path) + '">'
           + '<b>' + esc(r.path) + '</b>' + codeStatsText(r.path)
           + '<span class="micro">' + esc(r.lang) + ' / ' + r.lines + ' lines / ' + hits + ' hits'
+          + (r.reviewLines ? ' / ' + r.reviewLines + ' review' : '')
           + (r.contentWithheld ? ' / CONTENT WITHHELD' : '') + '</span></div>');
       }
       fb.innerHTML = fh.join('');
@@ -3582,14 +3612,28 @@ function openCodeExternal() {
 }
 
 function exportCodeReport() {
-  if (!S.code.findings.length) { return; }
+  var deepRows = S.code.review || [];
+  if (!S.code.findings.length && !deepRows.length) { return; }
   var m = S.code.meta || {}, h = [], i, f;
   h.push('NETTRUDER // STATIC CODE AUDIT REPORT');
   h.push('Generated: ' + new Date().toISOString());
   h.push('Root: ' + (m.path || '-'));
   h.push('Files scanned: ' + (m.scanned || 0) + ' / ' + (m.files || 0));
   h.push('Findings: ' + S.code.findings.length + ' (high ' + (m.high || 0) + ', med ' + (m.med || 0) + ', low ' + (m.low || 0) + ')');
+  h.push('Deep Review: ' + (m.deep ? 'ON' : 'OFF'));
+  if (m.description || S.code.description) {
+    h.push('Description: ' + (m.description || S.code.description));
+  }
+  h.push('Review lines: ' + (m.reviewLines || deepRows.length));
+  h.push('Possible claim mismatches: ' + (m.claimMismatches || 0));
+  h.push('High-risk review lines: ' + (m.deepHighRisk || 0));
   h.push('Policy: ' + (m.policy || 'Static review only.'));
+  var principles = asTextList(S.code.deepMeta && S.code.deepMeta.principles);
+  if (principles.length) {
+    h.push('');
+    h.push('DEEP REVIEW PRINCIPLES');
+    for (i = 0; i < principles.length; i++) { h.push('- ' + principles[i]); }
+  }
   h.push('');
   h.push('FINDINGS');
   for (i = 0; i < S.code.findings.length; i++) {
@@ -3608,6 +3652,25 @@ function exportCodeReport() {
     h.push('Fix: ' + (typeof f.fix === 'string' ? f.fix : (f.fix || []).join(' | ')));
     h.push('Snippet (values masked):');
     h.push(f.snippet || '-');
+  }
+  if (deepRows.length) {
+    h.push('');
+    h.push('DEEP REVIEW // STATIC TEXT REVIEW / NOT RUNTIME VERIFIED');
+    h.push('Line explanations are deterministic text heuristics, not runtime proof.');
+    for (i = 0; i < deepRows.length; i++) {
+      var r = deepRows[i] || {};
+      h.push('----------------------------------------------------------------');
+      h.push('FILE: ' + (r.path || '-') + ' | LINE ' + (r.line || '-')
+        + ' | RISK ' + deepRiskLabel(r.risk) + ' | CLAIM ' + (r.claim || 'NO COMMENT'));
+      h.push('Role: ' + (r.role || '-'));
+      h.push('Text (masked): ' + (r.text || '-'));
+      h.push('Explanation: ' + (r.explanation || '-'));
+      h.push('Comment: ' + (r.comment || '-'));
+      h.push('Claim check: ' + (r.claim || '-') + ' - ' + (r.claimNote || '-'));
+      h.push('Damage if misused: ' + (r.damage || '-'));
+      h.push('How to avoid damage: ' + (r.avoid || '-'));
+      h.push('State: ' + (r.state || 'STATIC TEXT REVIEW / NOT RUNTIME VERIFIED'));
+    }
   }
   h.push('');
   h.push('FUNCTION INDEX');
@@ -4052,6 +4115,89 @@ function editorToolbar(rawActive, rec) {
     + '</div>';
 }
 
+function deepRiskLabel(risk) {
+  var r = String(risk || '').toLowerCase();
+  if (r === 'high') { return 'HIGH'; }
+  if (r === 'med' || r === 'medium') { return 'MED'; }
+  if (r === 'low') { return 'LOW'; }
+  if (r === 'none') { return 'NONE'; }
+  return 'UNKNOWN';
+}
+
+function deepReviewPrinciples() {
+  return [
+    'Separate claims from behaviour: comments and descriptions are statements to verify, not controls.',
+    'Before any risky action, name the asset, the data touched, the blast radius and the rollback path.',
+    'Prefer read-only checks; require explicit permission for writes, deletion, execution, network egress and credential use.',
+    'Bound scope with allowlists, isolated labs, least privilege and short-lived credentials.',
+    'Estimate damage in four columns: confidentiality, integrity, availability and recovery cost.',
+    'Treat every static result as a lead. Confirm callers, data flow and runtime settings with source review.',
+    'Never print secret values in reports; mask them before display or export.',
+    'If a line cannot be explained honestly, mark it for manual review instead of guessing.'
+  ];
+}
+
+function reviewRowsForPath(path) {
+  var out = [], i, r;
+  if (!path) { return out; }
+  for (i = 0; i < S.code.review.length; i++) {
+    r = S.code.review[i] || {};
+    if (r.path === path) { out.push(r); }
+  }
+  return out;
+}
+
+function reviewRowForLine(path, line) {
+  var n = parseInt(line, 10), i, r;
+  if (!path || !n) { return null; }
+  for (i = 0; i < S.code.review.length; i++) {
+    r = S.code.review[i] || {};
+    if (r.path === path && Number(r.line) === n) { return r; }
+  }
+  return null;
+}
+
+function showDeepGuide() {
+  var m = S.code.deepMeta || {};
+  var meta = S.code.meta || {};
+  var principles = (m.principles && m.principles.length) ? m.principles : deepReviewPrinciples();
+  var detail = [
+    'DEEP REVIEW reads local source as text. It never executes the program,',
+    'installs a dependency, opens a network connection or changes a file.',
+    '',
+    'Each row is a STATIC TEXT REVIEW, not runtime proof. It records a cautious',
+    'clue about what the line appears to do, the comment on that line, a claim',
+    'check against the supplied description, possible damage and how to avoid it.',
+    '',
+    'Click DEEP REVIEW ON and put the program description in the input box. If',
+    'the box is blank, the engine tries README, DESCRIPTION, package.json or',
+    'the Python project metadata. A supplied description always wins.',
+    '',
+    'Use DEEP REVIEW OFF for the original Code Audit only. Filled description',
+    'also switches Deep Review on.'
+  ];
+  if (m.description || S.code.description) {
+    detail.push('', 'Description: ' + clipText(m.description || S.code.description, 500));
+  }
+  if (m.descriptionTokens !== undefined) {
+    detail.push('Description tokens: ' + m.descriptionTokens);
+  }
+  if (S.code.review.length) {
+    detail.push('Review rows: ' + S.code.review.length
+      + ' / possible claim mismatches: ' + (meta.claimMismatches || 0)
+      + ' / high-risk rows: ' + (meta.deepHighRisk || 0));
+  }
+  pushConsole('dim', 'Deep Review guide opened. No source was executed.', 'code');
+  showModal({
+    title: 'DEEP REVIEW GUIDE',
+    kicker: 'STATIC TEXT REVIEW / NOT RUNTIME VERIFIED',
+    sev: 'ok',
+    detail: detail.join('\r\n'),
+    fix: principles,
+    note: 'A comment is a claim, not a control. A line explanation is a lead to verify in source; it is not proof of behaviour, safety or exploitability.'
+  });
+}
+
 function renderCodeDetail() {
   var box = el('codeDetail');
   if (!box) { return; }
@@ -4067,9 +4213,12 @@ function renderCodeDetail() {
   var path = S.code.fileSelected || (f ? f.file : '');
   var rec = findCodeFile(path);
   if (!rec && f) { rec = findCodeFile(f.file); if (rec) { path = f.file; } }
+  var deepRows = reviewRowsForPath(path);
+  var deepLine = (f && f.file === path) ? f.line : S.code.activeLine;
+  var activeReview = reviewRowForLine(path, deepLine);
   var rawActive = !!(S.code.rawMode && S.code.raw && S.code.raw.path === path);
   if (!rec && !f && !rawActive) {
-    box.innerHTML = '<div class="ideempty">SELECT A FILE WITH HITS OR A FINDING TO OPEN THE SOURCE VIEW</div>';
+    box.innerHTML = '<div class="ideempty">SELECT A FILE WITH HITS OR DEEP REVIEW ROWS TO OPEN THE SOURCE VIEW</div>';
     return;
   }
   var source = sourceLinesForCode(rawActive);
@@ -4078,7 +4227,9 @@ function renderCodeDetail() {
   S.code.funcPath = path;
   var hits = (rec && rec.hits) ? rec.hits : [];
   if (!hits.length && f) { hits = [{ line: f.line, id: f.id, sev: f.sev, title: f.title }]; }
-  var selLine = (f && f.file === path) ? String(f.line) : '';
+  var selLine = '';
+  if (f && f.file === path) { selLine = String(f.line); }
+  else if (S.code.activeLine) { selLine = String(S.code.activeLine); }
   if (!S.code.activeLine && selLine) { S.code.activeLine = parseInt(selLine, 10) || 0; }
   var i, h = [];
 
@@ -4152,6 +4303,50 @@ function renderCodeDetail() {
       + '<button class="btn small" data-act="remedy">REMEDY / FIX</button></div>');
   } else {
     h.push('<div class="empty small">Click a hit above or a finding in the list to load its line and fix.</div>');
+  }
+  if (deepRows.length || S.code.deepMeta) {
+    h.push('<div class="mlabel">DEEP REVIEW // LINE GUIDE</div>');
+    h.push('<div class="mnote">STATIC TEXT REVIEW / NOT RUNTIME VERIFIED</div>');
+    if (S.code.description || (S.code.deepMeta && S.code.deepMeta.description)) {
+      h.push('<div class="mdetailinline dimline">Description: '
+        + esc(clipText(S.code.description || S.code.deepMeta.description, 260)) + '</div>');
+    }
+    if (activeReview) {
+      h.push('<div class="reviewhead">L' + esc(activeReview.line)
+        + ' <span class="deepstate risk-' + esc(sevCls(activeReview.risk)) + '">'
+        + esc(deepRiskLabel(activeReview.risk)) + ' RISK</span>'
+        + ' <span class="deepstate">' + esc(activeReview.claim || 'NO CLAIM CHECK') + '</span></div>');
+      h.push('<pre class="codeSnip">' + esc(activeReview.text || '') + '</pre>');
+      h.push(kvHtml([
+        ['FILE', activeReview.path], ['LINE', activeReview.line], ['ROLE', activeReview.role],
+        ['COMMENT', activeReview.comment || '-'], ['STATE', activeReview.state]
+      ]));
+      h.push('<div class="mlabel">EXPLANATION</div><div class="mdetailinline">' + esc(activeReview.explanation || '') + '</div>');
+      h.push('<div class="mlabel">COMMENT CHECK</div><div class="mdetailinline">' + esc(activeReview.claimNote || activeReview.claim || '') + '</div>');
+      h.push('<div class="mlabel">DAMAGE IF MISUSED</div><div class="mdetailinline">' + esc(activeReview.damage || '') + '</div>');
+      h.push('<div class="mlabel">HOW TO AVOID DAMAGE</div><div class="mdetailinline">' + esc(activeReview.avoid || '') + '</div>');
+    } else {
+      h.push('<div class="empty small">NO DEEP REVIEW ROW IS ACTIVE. CLICK A LINE IN THE INDEX BELOW.</div>');
+    }
+    if (deepRows.length) {
+      h.push('<div class="mlabel">LINE INDEX (' + deepRows.length + ')</div>');
+      h.push('<div class="deeprows">');
+      for (i = 0; i < deepRows.length; i++) {
+        var dr = deepRows[i] || {};
+        h.push('<button class="deeprow risk-' + esc(sevCls(dr.risk))
+          + (activeReview === dr ? ' sel' : '')
+          + '" data-act="deepLine" data-path="' + esc(dr.path) + '" data-line="' + esc(dr.line)
+          + '" title="' + esc(clipText(dr.explanation || dr.text || '', 220)) + '">'
+          + '<span class="dline">L' + esc(dr.line) + '</span>'
+          + '<span class="drisk">' + esc(deepRiskLabel(dr.risk)) + '</span>'
+          + '<span class="drole">' + esc(clipText(dr.role || '', 52)) + '</span>'
+          + (dr.claim === 'POSSIBLE CLAIM MISMATCH' ? '<span class="dclaim">CLAIM?</span>' : '')
+          + '</button>');
+      }
+      h.push('</div>');
+    } else {
+      h.push('<div class="empty small">NO DEEP REVIEW ROWS WERE EMITTED FOR THIS FILE.</div>');
+    }
   }
   h.push('<div class="mlabel">FUNCTION INDEX</div>');
   if (S.code.functions.length) {
@@ -6125,6 +6320,7 @@ function wire() {
 
   /* code */
   bind('btnCodeRun', 'onclick', runCodeAudit);
+  bind('btnDeepGuide', 'onclick', showDeepGuide);
   bind('btnHevdAudit', 'onclick', runHevdCodeAudit);
   bind('btnHevdGuide', 'onclick', showHevdGuide);
   bind('btnHevdReview', 'onclick', showHevdReview);
@@ -6155,6 +6351,8 @@ function wire() {
         S.code.activeLine = parseInt(S.code.findings[idx].line, 10) || 0;
       } else {
         S.code.activeLine = 0;
+        var firstDeep = reviewRowsForPath(file);
+        if (firstDeep.length) { S.code.activeLine = parseInt(firstDeep[0].line, 10) || 0; }
       }
     } else {
       S.code.selected = -1;
@@ -6196,6 +6394,15 @@ function wire() {
     else if (act === 'copysource') { copyCodeSource(); }
     else if (act === 'copyraw') { copyRawSource(); }
     else if (act === 'hit') { selectCodeHit(t.getAttribute('data-line'), t.getAttribute('data-id')); }
+    else if (act === 'deepLine') {
+      var dpath = t.getAttribute('data-path') || S.code.fileSelected;
+      var dline = parseInt(t.getAttribute('data-line'), 10) || 0;
+      if (dpath) { S.code.fileSelected = dpath; S.code.fileFilter = dpath; }
+      S.code.selected = -1;
+      S.code.activeLine = dline;
+      renderCode();
+      pushConsole('dim', 'Deep review line opened: ' + (dpath || '-') + ':' + dline + '.', 'code');
+    }
     else if (act === 'function') {
       fnIdx = parseInt(t.getAttribute('data-fn'), 10);
       if (S.code.functions[fnIdx]) { S.code.selectedFunction = fnIdx; gotoCodeLine(t.getAttribute('data-line')); }

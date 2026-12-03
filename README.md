@@ -312,6 +312,26 @@ secret.
 
 - Findings explain the risk and the fix; checks cover risky APIs, command
   construction, weak crypto and embedded credentials.
+- **DEEP REVIEW** is an optional, deterministic read-only layer. Turn it on with
+  **DEEP REVIEW ON** or type a program description. It reads the description
+  from the supplied text first, then from `README.md`, `README.txt`,
+  `DESCRIPTION`, `package.json`, `pyproject.toml` or `setup.py`. Each nonblank
+  line gets a cautious role, likely purpose, textual risk, comment check,
+  possible damage and damage-avoidance guidance. Every row is labelled
+  `STATIC TEXT REVIEW / NOT RUNTIME VERIFIED`. It is not an LLM, a compiler, a
+  runtime test or proof of exploitability. It never executes source, installs a
+  dependency or opens a network connection.
+- A `POSSIBLE CLAIM MISMATCH` means a comment makes a safe/read-only claim on a
+  line with a medium or high textual-risk clue. Treat it as a prompt to trace the
+  real data flow, not as proof of wrongdoing. **DEEP GUIDE** explains how to read
+  a row and lists the damage-avoidance principles.
+- Deep Review is bounded to 800 lines per file and 4,000 review rows per run;
+  findings remain capped at 250 and the clickable file list at 120. In Deep
+  Review, that list is ordered by findings plus review rows, so review-only
+  files stay navigable when they fit the cap. The line guide in the detail pane
+  jumps to the source line. **EXPORT REPORT** includes the description,
+  principles, claim mismatches, high-risk row count and every review row. With
+  Deep Review off, the original static audit behaviour is unchanged.
 - The toolbar filters by severity or text, sorts by severity/file/rule/line,
   exports a text report and opens the selected file in an external editor.
   The editor handoff never writes from NetTruder itself.
@@ -334,7 +354,10 @@ secret.
   and INSERT FIX TEMPLATE are available in the raw editor. No fix is applied
   automatically. Raw content for an edit session is carried in that run's event
   file under `%LOCALAPPDATA%\NetTruder\runs\`, so treat that run as sensitive.
-- Smoke: 15 files, 167 findings.
+- Smoke: 15 files, 167 findings. Deep Review fixture: 2 files, 21 review
+  rows, 2 findings (1 high secret, 1 low HTTP), 1 possible claim mismatch and
+  1 high-risk row; the secret value stayed masked. Deep Review off produced the
+  same two findings and 0 review rows.
 
 ### 05 - THREATS
 
@@ -823,6 +846,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\engine\NetTruder.ps1 -Acti
 powershell -NoProfile -ExecutionPolicy Bypass -File .\engine\NetTruder.ps1 -Action netinv -RunId t16 -SampleSec 30 -IntervalSec 2
 powershell -NoProfile -ExecutionPolicy Bypass -File .\engine\NetTruder.ps1 -Action datapurge -RunId t17
 powershell -NoProfile -ExecutionPolicy Bypass -File .\engine\NetTruder.ps1 -Action claimcheck -RunId t18 -ClaimText "BREAKING: share now before it is too late. According to the original report, ..."
+powershell -NoProfile -ExecutionPolicy Bypass -File .\engine\NetTruder.ps1 -Action codeaudit -RunId t19 -Path <folder> -DeepReview -Description "What the program is meant to do"
 ```
 
 Actions: `status`, `probe`, `rules`, `scan`, `watch`, `block`, `unblock`,
@@ -834,7 +858,8 @@ Useful switches: `-AllowPublic`, `-AutoBlock`, `-Yes` (LAN block confirmation,
 process termination, marker-probe consent and purge), `-AckRisk` (required with
 `-Yes` for purge), `-RetentionDays 30`, `-ProcId`, `-Url`, `-Path`,
 `-Ports "22,80,443,8000-8100"`, `-TimeoutMs 400`, `-Probes`, `-LabDir <path>`,
-`-SampleSec`, `-IntervalSec`, `-MaxFlows`, `-ClaimText`.
+`-SampleSec`, `-IntervalSec`, `-MaxFlows`, `-ClaimText`, `-DeepReview`,
+`-Description "<program description>"`.
 `datapurge` previews with no switches; it only deletes with `-Yes -AckRisk`.
 
 Read the stream from PowerShell:
@@ -892,6 +917,11 @@ Run on the test host after the rename and the new modules landed:
 |---|---|
 | Status | `migrated:41`, `adminGroup:true`, `tokenElevated:false` |
 | Code audit | 15 files, 167 findings |
+| Deep Review fixture | 2 files, 21 review rows, 2 findings, 1 claim mismatch, 1 high-risk row, secret masked |
+| Deep Review off | same two findings, 0 review rows, no `codedeepmeta`/`codeline` events |
+| Deep Review UI runtime | mshta harnesses 16/16 and 11/11: auto-enable, off flags, event ingestion, line guide, deep jump, guide modal, review-only export |
+| Deep Review cross-boundary | HTA-written request, engine `-RequestFile`, HTA ingestion | 23/23 checks: request flags, 2 files, 21 rows, line guide, mismatch, secret masking, report, off path |
+| File-list cap | 121-file Deep Review fixture: 120 rows, review-heavy file retained, limit flagged |
 | Flow | 512 events, 260 nodes, 242 edges, 5 findings |
 | Investigate | 26 peers, 2 findings |
 | Exposure register | 91 events, 2 products, 1 gap |
@@ -900,12 +930,12 @@ Run on the test host after the rename and the new modules landed:
 | Web - live loopback | 9 findings, grade D, HTTP 200 |
 | Web - refused target | 1 finding (`NT-WEB-000`), grade n/a |
 | Claim check - local text | 4 rows, 7 indicator matches, no lookups |
-| Engine/UI event kinds | 70 handled, 0 unhandled |
-| Console script | JS parse OK, CSS braces balanced, sources ASCII |
+| Engine/UI event kinds | 72 UI cases matched 72 engine kinds; 0 missing |
+| Console script | JS parse OK, CSS braces balanced, code/UI sources ASCII |
 
-Validation artifacts: `nw-jsparse.js` under a local test harness folder and the
-pre-rename backup `netwatch-pre-nettruder.zip`, both kept outside the repository.
-See `RESEARCH.md` section 12 for the full read-out.
+Validation artifacts are not shipped: the pre-rename backup and the temporary
+parse/mshta fixtures stay outside the repository. See `RESEARCH.md` section 12
+for the full read-out.
 
 ---
 

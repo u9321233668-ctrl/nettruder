@@ -267,6 +267,16 @@
           <span class="micro" id="codeState">NO DATA</span>
         </div>
         <div class="row actions codefilters">
+          <select id="codeDeepMode" title="Deep Review mode">
+            <option value="off">DEEP REVIEW OFF</option>
+            <option value="on">DEEP REVIEW ON</option>
+          </select>
+          <input id="codeDescription" class="procsearch deepdesc" type="text" spellcheck="false" placeholder="program description (optional; blank reads README / package)" />
+          <button id="btnDeepGuide" class="mini">DEEP GUIDE</button>
+          <div class="grow"></div>
+          <span class="micro">STATIC TEXT REVIEW / NOT RUNTIME VERIFIED / NO EXECUTION</span>
+        </div>
+        <div class="row actions codefilters">
           <button id="btnHevdAudit" class="mini">HEVD SOURCE</button>
           <button id="btnHevdGuide" class="mini">HEVD GUIDE</button>
           <button id="btnHevdReview" class="mini">KERNEL REVIEW</button>
@@ -302,9 +312,9 @@
         </div>
         <div class="split grow">
           <div class="card grow">
-            <div class="cardhead"><span>FILES WITH HITS</span><span class="micro" id="codeCount">0</span></div>
+            <div class="cardhead"><span>FILES IN REVIEW</span><span class="micro" id="codeCount">0</span></div>
             <div class="scroll" id="codeFiles">
-              <div class="empty small" id="codeEmpty">RUN THE AUDIT TO LIST FILES WITH FINDINGS</div>
+              <div class="empty small" id="codeEmpty">RUN THE AUDIT TO LIST FILES WITH FINDINGS OR DEEP REVIEW ROWS</div>
             </div>
           </div>
           <div class="card codeside">
@@ -314,7 +324,7 @@
             </div>
           </div>
         </div>
-        <div class="card detail scrolldetail" id="codeDetail"><div class="ideempty">SELECT A FILE WITH HITS OR A FINDING TO OPEN THE SOURCE VIEW</div></div>
+        <div class="card detail scrolldetail" id="codeDetail"><div class="ideempty">SELECT A FILE WITH HITS OR DEEP REVIEW ROWS TO OPEN THE SOURCE VIEW</div></div>
       </div>
 
       <!-- ============================ THREATS =========================== -->
