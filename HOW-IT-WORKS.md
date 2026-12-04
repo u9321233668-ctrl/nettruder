@@ -254,7 +254,44 @@ Review never executes source, installs a dependency or opens a network
 connection. It is bounded to 800 lines per file and 4,000 review rows per run.
 The clickable file list is capped at 120 and, in Deep Review, ordered by
 findings plus review rows so review-only files stay navigable when they fit.
-With Deep Review off, the original static audit path is unchanged.
+With Deep Review off, the original static audit path still runs, including the
+three call-integrity rules, but no `codedeepmeta` or `codeline` rows are emitted.
+
+**Call integrity** is split across the same static and runtime surfaces. Three
+static rules look for in-process interception: `NT-CODE-029` for a function or
+object assigned over an existing property, `NT-CODE-030` for `__proto__` and
+shared-prototype writes, and `NT-CODE-031` for a string passed to a timer. Deep
+Review gives those lines a high-risk role and adds a principle: verify the object
+and the arguments, not just the method name. These are textual leads; they cannot
+prove a call was tampered with.
+
+The runtime guard is the deliberate version of the same technique. At startup
+`installShellGuard()` saves the real `WScript.Shell` object in a closure, then
+replaces `S.sh` with a plain object that has the same `Run` and
+`ExpandEnvironmentStrings` methods. JavaScript looks those methods up at call
+time, so every shell call passes through the wrapper. For an engine launch the
+wrapper requires the exact wscript + shim + request shape, the installed shim
+path, an existing request file, and a matching action and `runId` for the active
+run. It reads those facts from the request file written before the launch, so
+changing the command string, request path or run id is caught by an independent
+artifact. A mismatch is blocked with a console reason, counted and logged; the
+request is not retried, and the host's own refusal is recorded rather than
+bypassed. Editor, explorer and elevated-shell calls are allowed as known shapes;
+unknown shapes are allowed with a warning so the guard does not break tooling.
+Every call is available in the report's `CALL INTEGRITY // RUNTIME SHELL GUARD`
+section with the command masked.
+
+The honest limit is stated in the UI and the docs: the guard is drift and
+tamper detection at the call site, not a sandbox. Script already running in the
+HTA could rewrite the wrapper, forge the log, or keep its own shell reference.
+The wrapper keeps `realSh` private and never exposes it on `S`, but an
+in-process attacker with full script control still wins. A persistent note under
+the Deep Review toolbar keeps a short version of this visible inside Code Audit,
+and the toolbar button **CALL INTEGRITY** opens the full explanation: the
+mechanism, explicit **WHY IT IS POWERFUL** and **WHY IT IS DANGEROUS** sections,
+the three refusing layers (JavaScript, the COM object and Windows), and an
+in-memory demo with a plain object. The demo starts no process and writes no
+file.
 
 `WRITE MODE OFF` is the default and resets on every audit and restart. Turning
 it on requires confirmation; fetching raw source requires another confirmation;
@@ -588,6 +625,9 @@ Known limits:
   control result, not a defect, and no bypass is attempted.
 - The static engine matches text patterns. It has no compiler, type analysis or
   data-flow engine and cannot prove exploitability.
+- The call-integrity guard is drift detection at the `S.sh` call site, not a
+  security boundary. Code already running in the HTA can rewrite the wrapper or
+  forge its log; the guard cannot contain a hostile in-process script.
 - NetTruder sees local Windows sources only. It cannot see EDR telemetry, SIEM
   forwarding or network sensors, so `BLIND` does not mean undetected.
 - Real unpacked browser loading and live browser permission scenarios have not

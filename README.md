@@ -311,7 +311,12 @@ masked, so the report shows the pattern and location without republishing the
 secret.
 
 - Findings explain the risk and the fix; checks cover risky APIs, command
-  construction, weak crypto and embedded credentials.
+  construction, weak crypto and embedded credentials. Three call-integrity rules
+  look for in-process interception: `NT-CODE-029` replaces a method or object in
+  a trusted slot (monkey-patching), `NT-CODE-030` writes to `__proto__` or a
+  shared prototype (tampering/pollution), and `NT-CODE-031` passes a string to a
+  timer (delayed code execution). They are static leads: the call site alone
+  cannot prove that a call was tampered with at runtime.
 - **DEEP REVIEW** is an optional, deterministic read-only layer. Turn it on with
   **DEEP REVIEW ON** or type a program description. It reads the description
   from the supplied text first, then from `README.md`, `README.txt`,
@@ -330,8 +335,32 @@ secret.
   Review, that list is ordered by findings plus review rows, so review-only
   files stay navigable when they fit the cap. The line guide in the detail pane
   jumps to the source line. **EXPORT REPORT** includes the description,
-  principles, claim mismatches, high-risk row count and every review row. With
-  Deep Review off, the original static audit behaviour is unchanged.
+  principles, claim mismatches, high-risk row count, call-integrity count and
+  every review row. With Deep Review off, the original static audit path still
+  runs, including the three call-integrity rules, but the engine emits no
+  `codedeepmeta` or `codeline` rows.
+- **CALL INTEGRITY** is the runtime side of the same idea. At startup the UI
+  replaces its own `S.sh` property with a wrapper that has the same `Run` and
+  `ExpandEnvironmentStrings` shape, keeping the real COM object private in a
+  closure. Every engine launch must match the exact wscript + shim + request
+  shape, the installed shim path, an existing request file, and the action and
+  `runId` of the active run. Those facts come from the request file written
+  before the launch, not from the command string being checked. A mismatch is
+  blocked, counted and logged; the request is not retried. Editor, explorer and
+  elevated-shell calls are allowed as known shapes; unknown shapes are allowed
+  with a warning. This is deliberate monkey-patching for drift detection, not a
+  sandbox: script already running in the HTA could rewrite the wrapper, so the
+  log is evidence, not containment. The guard never bypasses the host's WSH or
+  script-launch policy; if Windows refuses the process, that refusal is recorded.
+- **CALL INTEGRITY** (the toolbar button) opens the learning guide. A persistent
+  note sits under the Deep Review toolbar so the explanation is visible without
+  opening the modal. The guide names explicit **WHY IT IS POWERFUL** and **WHY IT
+  IS DANGEROUS** sections: it explains why property lookup happens at call time,
+  why the real object is kept in a closure, what the middle layer can read or
+  rewrite, how monkey-patching, argument rewriting and prototype pollution
+  differ, which layer refused each failure, and the honest limit. Its demo runs
+  entirely in memory with a plain JavaScript object; it starts no process and
+  writes no file.
 - The toolbar filters by severity or text, sorts by severity/file/rule/line,
   exports a text report and opens the selected file in an external editor.
   The editor handoff never writes from NetTruder itself.
@@ -354,10 +383,15 @@ secret.
   and INSERT FIX TEMPLATE are available in the raw editor. No fix is applied
   automatically. Raw content for an edit session is carried in that run's event
   file under `%LOCALAPPDATA%\NetTruder\runs\`, so treat that run as sensitive.
-- Smoke: 15 files, 167 findings. Deep Review fixture: 2 files, 21 review
-  rows, 2 findings (1 high secret, 1 low HTTP), 1 possible claim mismatch and
-  1 high-risk row; the secret value stayed masked. Deep Review off produced the
-  same two findings and 0 review rows.
+- Rule set: 38 static rules. The 1.1.0 snapshot smoke was 15 files, 167
+  findings; the tree has grown since, so treat that as a historical baseline,
+  not a current size. Deep Review fixture re-run: 2 files, 21 review rows, 2
+  findings (1 high secret, 1 low HTTP), 1 possible claim mismatch, 1 high-risk
+  row, secret masked and `callIntegrityFindings:0`. Deep Review off produced the
+  same two findings and 0 review rows, with no `codedeepmeta` or `codeline`.
+  Call-integrity fixture: 1 file, 4 findings (2 prototype lines, 1 method
+  replacement, 1 string timer), 3 high-risk rows and
+  `callIntegrityFindings:4`.
 
 ### 05 - THREATS
 
@@ -916,9 +950,12 @@ Run on the test host after the rename and the new modules landed:
 | Check | Result |
 |---|---|
 | Status | `migrated:41`, `adminGroup:true`, `tokenElevated:false` |
-| Code audit | 15 files, 167 findings |
-| Deep Review fixture | 2 files, 21 review rows, 2 findings, 1 claim mismatch, 1 high-risk row, secret masked |
+| Code audit (1.1.0 snapshot) | 15 files, 167 findings, 28 rules |
+| Code audit (current rule set) | 38 rules; repo tree now larger than the snapshot, so the 167 figure is historical |
+| Deep Review fixture (re-run) | 2 files, 21 review rows, 2 findings, 1 claim mismatch, 1 high-risk row, secret masked, `callIntegrityFindings:0` |
 | Deep Review off | same two findings, 0 review rows, no `codedeepmeta`/`codeline` events |
+| Call-integrity static fixture | 1 file, 4 findings, 3 high-risk rows, `callIntegrityFindings:4`, rules 029/030/031 |
+| Call-integrity runtime guard | mshta harness 33/33: verified launch forwarded, wrong shim/path/action/runId/missing file blocked, known editor/explorer/elevated shapes allowed, unknown warned, real shell not exposed, blocked call not retried, in-memory demo starts nothing, in-panel note and named power/danger sections present |
 | Deep Review UI runtime | mshta harnesses 16/16 and 11/11: auto-enable, off flags, event ingestion, line guide, deep jump, guide modal, review-only export |
 | Deep Review cross-boundary | HTA-written request, engine `-RequestFile`, HTA ingestion | 23/23 checks: request flags, 2 files, 21 rows, line guide, mismatch, secret masking, report, off path |
 | File-list cap | 121-file Deep Review fixture: 120 rows, review-heavy file retained, limit flagged |

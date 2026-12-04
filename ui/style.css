@@ -315,6 +315,28 @@ input, select, button { font-family: inherit; }
   color: #ffd98a;
   text-shadow: 0 0 8px rgba(255,193,7,0.35);
 }
+.callnote {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255,193,7,0.28);
+  border-left: 3px solid rgba(255,193,7,0.65);
+  background: rgba(255,193,7,0.05);
+  font-size: 11px;
+  color: #b7c6d0;
+  flex: 0 0 auto;
+}
+.callnote b {
+  margin-right: 10px;
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  color: #ffd18a;
+  white-space: nowrap;
+}
+.callnote span { flex: 1 1 320px; margin-right: 10px; }
+.callnote .mini { margin-left: auto; }
 .dim { color: #52646f; }
 .tag {
   padding: 3px 8px;

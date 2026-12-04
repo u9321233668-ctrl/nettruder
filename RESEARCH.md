@@ -513,7 +513,17 @@ engine actions are `status`, `probe`, `rules`, `scan`, `watch`, `block`,
   findings plus review rows in Deep Review so review-only files remain
   navigable when they fit. Fixture smoke: 2 files, 21 rows, 2 findings, 1
   possible claim mismatch, 1 high-risk row, secret masked. With Deep Review off
-  the same fixture produced the same two findings and 0 review rows.
+  the same fixture produced the same two findings and 0 review rows. The rule
+  set is now 38 rules; the 1.1.0 snapshot smoke of 15 files / 167 findings is a
+  historical baseline because the repository has grown since.
+- Call-integrity rules `NT-CODE-029` (method or object replacement),
+  `NT-CODE-030` (prototype tampering/pollution) and `NT-CODE-031` (delayed
+  string code execution) extend the same static path. A one-file fixture with a
+  shell-object swap, two prototype writes and a string timer produced 4 findings
+  (2 prototype lines, 1 method replacement, 1 string timer), 3 high-risk review
+  rows and `callIntegrityFindings:4`. Deep Review labels those lines as
+  high-risk roles and adds a call-integrity principle. These are text leads, not
+  proof of runtime tampering.
 - **investigate** is a read-only socket/DNS/listener review. Smoke: 26 peers,
   2 findings.
 - **triage** normalises exported JSON/NDJSON alerts into a local board.
@@ -596,6 +606,15 @@ bypass, obfuscation or evasion is attempted. The lab exports
   and the unchanged off path. Direct process creation from `mshta` is blocked by
   the validation host's policy (Run returned `0x800704E1`), so the
   `mshta -> wscript -> PowerShell` spawn itself could not be exercised here.
+- The call-integrity guard passed a 33/33 mshta harness. It verified that a
+  matching request is forwarded and that a wrong shim path, wrong request path,
+  missing request file, wrong action or wrong `runId` is blocked with a reason;
+  that explorer, editor and elevated-shell shapes are allowed; that an unknown
+  shape is allowed with a warning; that the real shell object is not exposed on
+  `S`; that a blocked call returns `-1` and is not forwarded or retried; that
+  the in-memory demo intercepts and rewrites a command without starting a
+  process or writing a file; and that the Code Audit panel shows the persistent
+  call-integrity note and the guide names the power and danger sections.
 - A 121-file Deep Review fixture emitted 120 `codefile` rows with the
   review-heavy file retained and `fileListLimited:true`, confirming the
   findings-plus-review ordering at the cap.
@@ -603,6 +622,41 @@ bypass, obfuscation or evasion is attempted. The lab exports
   are ASCII-only.
 - Validation artifacts are not shipped: the pre-rename backup and the temporary
   parse/mshta fixtures stay outside this repository.
+
+### 12.9 Call integrity - static leads plus a runtime drift guard
+
+The call-integrity work stayed inside **04 - CODE AUDIT** rather than becoming a
+separate module. It has three parts:
+
+1. **Static rules.** `NT-CODE-029` flags an assignment of a function or object
+   over an existing property, `NT-CODE-030` flags `__proto__`, `Object.prototype`
+   and shared-prototype writes, and `NT-CODE-031` flags a string passed to
+   `setTimeout`, `setInterval` or `setImmediate`. Deep Review maps those lines to
+   high-risk roles. They run with Deep Review on or off and remain text leads.
+2. **Runtime guard.** At startup the UI deliberately replaces `S.sh` with a
+   plain object that has the same `Run` and `ExpandEnvironmentStrings` methods.
+   The real COM object stays private in a closure. For an engine launch, the guard
+   requires the exact wscript + shim + request shape, the installed shim path, an
+   existing request file, and the action and `runId` of the active run, read from
+   the request file written before the launch. A mismatch is blocked, counted and
+   logged; it is not retried. Known editor, explorer and elevated-shell shapes
+   are allowed, and unknown shapes are allowed with a warning.
+3. **Learning guide.** A persistent note under the Deep Review toolbar keeps the
+   short explanation visible inside Code Audit. The **CALL INTEGRITY** toolbar
+   button opens the full guide, with explicit **WHY IT IS POWERFUL** and **WHY IT
+   IS DANGEROUS** sections. It explains property lookup at call time, why `realSh`
+   stays in a closure, how arguments can be inspected, rewritten, blocked or given
+   a forged result, and how monkey-patching, argument rewriting and prototype
+   pollution differ. Its demo runs in memory with a plain object; it starts no
+   process and writes no file.
+
+The guard is honest about its boundary. It is drift and tamper detection at the
+call site, not containment. The technique is the same one the temporary harness
+used: the difference is consent, scope, logging and disclosure. Script already
+running in the HTA could rewrite the wrapper or forge the log, so the guard does
+not claim to stop a hostile in-process script. It also does not bypass the host:
+when Windows refused the launch with `0x800704E1`, the refusal was recorded
+rather than retried or worked around.
 
 ---
 

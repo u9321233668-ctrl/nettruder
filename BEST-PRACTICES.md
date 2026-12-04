@@ -88,7 +88,7 @@ everything an operator does with it.
 | 01 SWEEP | Only authorised ranges. Prefer a single known IP first. A connect scan is visible by design; do not expect stealth. |
 | 02 PROCESS FLOW | Read-only. Use findings as triage context, never as proof of compromise. |
 | 03 WEB RISK | Loopback/private by default; tick **ALLOW PUBLIC HOST** only with authorisation. GET/OPTIONS only; ZAP stays a copyable recipe. The extension report import is a manual, in-memory paste; it reads no profile, file or network and rejects secret-like text. |
-| 04 CODE AUDIT | Read-only default. Keep **WRITE MODE OFF**; enable it only with intent, review the backup, and treat raw run files as sensitive. Deep Review is text-only heuristics: read `POSSIBLE CLAIM MISMATCH` as a prompt to trace data flow, not proof. |
+| 04 CODE AUDIT | Read-only default. Keep **WRITE MODE OFF**; enable it only with intent, review the backup, and treat raw run files as sensitive. Deep Review is text-only heuristics: read `POSSIBLE CLAIM MISMATCH` as a prompt to trace data flow, not proof. **CALL INTEGRITY** rules and the shell guard are drift/tamper evidence, not a sandbox; read the blocked reason before assuming a launch failed for a host-policy reason. |
 | 05 THREATS | Read-only. Open Task Manager and the firewall console for follow-up; NetTruder changes nothing here. |
 | 06 TRIAGE | Decisions stay local; never expect the upstream alert system to be changed. |
 | 07 EXPOSURE | Record blocks as evidence. Do not re-run a blocked action or try to get around it. |
@@ -130,6 +130,7 @@ A core practice is to read a label together with its basis.
 | `LINUX GAP` / `NOT EVALUATED` | The Windows host cannot see the Linux/Unix side, or the source subject is not a host binary (for example, the HEVD `Source Review` entries). Not a clean result. |
 | `STATIC LEAD / NOT RUNTIME VERIFIED` | A code or kernel-source finding is a review lead with a checklist, not proof of exploitability. |
 | `STATIC TEXT REVIEW / NOT RUNTIME VERIFIED` | A Deep Review row is a deterministic text clue about one line, not a compiler verdict, runtime result or statement of intent. |
+| `VERIFIED` / `BLOCKED` / `UNRECOGNISED` (call integrity) | A shell call matched, failed or was outside the known shapes at the `S.sh` wrapper. `VERIFIED` means the request file, action and `runId` agreed; it is not proof the process started. `BLOCKED` is a refusal by the guard, not by Windows. |
 
 Other evidence rules worth keeping:
 
@@ -142,6 +143,12 @@ Other evidence rules worth keeping:
   expected; `LATERAL_FANOUT` on sensitive ports is the actionable shape.
 - A captured script-block line is defensive evidence, not a verdict about
   intent.
+- Read the call-integrity log as drift evidence. The guard is a deliberate
+  monkey-patch kept in the same process as the code it watches; it can catch a
+  changed command, path or run id, but it cannot contain a hostile script that
+  rewrites the wrapper. Do not upgrade `VERIFIED` to "the launch succeeded" or
+  `BLOCKED` to "the host blocked it"; the console reason tells you which layer
+  refused.
 
 **Decision discipline — how not to make a blind call:**
 

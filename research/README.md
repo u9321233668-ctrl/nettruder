@@ -505,8 +505,15 @@ secret masked; Deep Review off produced the same two findings and 0 review
 rows. The real mshta HTA passed a 16/16 Deep Review state harness, an 11/11
 replay of the final event stream, and a 23/23 cross-boundary run where the HTA
 wrote the request, the engine consumed it via `-RequestFile`, and the HTA
-ingested the events. Validation artifacts are not shipped: the pre-rename backup
-and the temporary parse/mshta fixtures stay outside this repository.
+ingested the events. The Code Audit call-integrity layer adds three static rules
+(`NT-CODE-029` method/object replacement, `NT-CODE-030` prototype tampering,
+`NT-CODE-031` delayed string code execution) and a runtime `S.sh` guard. A
+one-file fixture produced 4 findings with `callIntegrityFindings:4`, and the
+guard passed 33/33 mshta checks. The guard validates engine launches against the
+request file and logs every call, but it is drift detection, not containment: it
+runs in the same process as the code it watches. Validation artifacts are not
+shipped: the pre-rename backup and the temporary parse/mshta fixtures stay
+outside this repository.
 
 ## Limitations
 

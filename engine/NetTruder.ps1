@@ -2729,6 +2729,13 @@ function Get-CodeRuleSet {
         @{ id = 'NT-CODE-026'; rx = '(?i)(Access-Control-Allow-Credentials["'']?\s*[:=]\s*["'']?true)'; sev = 'low'; owasp = 'A01:2021 Broken Access Control'; cwe = 'CWE-942'; title = 'CORS credentials enabled'; why = 'Credentials plus a permissive origin allow attacker reads.'; fix = 'Keep credentials off unless required, and allowlist exact origins.'; research = 'web-cors'; mask = $false }
         @{ id = 'NT-CODE-027'; rx = '(?i)(window\.open|location\.href)\s*=\s*[^;]*(req\.|request\.|params|query)'; sev = 'med'; owasp = 'A01:2021 Broken Access Control'; cwe = 'CWE-601'; title = 'Possible open redirect'; why = 'Redirecting to user input enables phishing and token leaks.'; fix = 'Allowlist destinations or use an opaque server-side mapping.'; research = 'web-redirect'; mask = $false }
         @{ id = 'NT-CODE-028'; rx = '(?i)(trust\s+proxy|X-Forwarded-For)[^\r\n]{0,80}(true|always)'; sev = 'low'; owasp = 'A04:2021 Insecure Design'; cwe = 'CWE-348'; title = 'Spoofable forwarded header'; why = 'Trusting client-supplied forwarded headers breaks rate limits and audit logs.'; fix = 'Trust only a known proxy chain and strip client-supplied headers at the edge.'; research = 'web-design'; mask = $false }
+        # Call-integrity rules. These look for in-process interception: replacing a
+        # method that a caller trusts, polluting a shared prototype, or turning a
+        # string into delayed code. Textual leads only - they do not prove a call
+        # was tampered with at runtime.
+        @{ id = 'NT-CODE-029'; rx = '(?i)(?:^|[^.\w$])(?![A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){0,3}\.prototype\s*[.\[])(?!(?:module|exports|globalThis|process|document|window|global|console|this)\s*\.)[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){1,4}\s*=\s*(?:function\s*(?:[A-Za-z_$][\w$]*)?\s*\(|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>|\{\s*$)'; sev = 'high'; owasp = 'A04:2021 Insecure Design'; cwe = 'CWE-915'; title = 'Runtime method or property replacement'; why = 'Assigning a function or a new object over an existing property (monkey-patching) changes what every later caller does without changing the call sites.'; fix = 'Wrap the original object instead of mutating it, or inject an explicit interface. If a replacement is intentional, keep the original private in a closure, log every call, and document that it is not a security boundary.'; research = 'call-integrity'; mask = $false }
+        @{ id = 'NT-CODE-030'; rx = '(?i)(__proto__\s*(?:=[^=]|\.[A-Za-z_$][\w$]*\s*=[^=]|["'']?\s*\]\s*=[^=]|["'']?\s*:)|(?:Object|Array|String|Number|Function|Boolean|RegExp|Date|Promise)\.prototype\s*(?:\[[^\]]*\]|\.[A-Za-z_$][\w$]*)\s*=[^=]|[A-Za-z_$][\w$]*\.prototype\s*(?:\[[^\]]*\]|\.[A-Za-z_$][\w$]*)\s*=[^=])'; sev = 'high'; owasp = 'A08:2021 Software and Data Integrity Failures'; cwe = 'CWE-1321'; title = 'Prototype tampering or pollution'; why = 'Writing to __proto__ or a shared prototype changes behaviour for every object that inherits from it, which can bypass later checks or corrupt defaults.'; fix = 'Never merge untrusted keys into objects. Reject __proto__, constructor and prototype keys, use Object.create(null) or Map for untrusted maps, and keep shared prototypes unchanged.'; research = 'call-integrity'; mask = $false }
+        @{ id = 'NT-CODE-031'; rx = '(?i)\b(setTimeout|setInterval|setImmediate)\s*\(\s*["''`]'; sev = 'med'; owasp = 'A03:2021 Injection'; cwe = 'CWE-94'; title = 'Delayed string code execution'; why = 'Passing a string to a timer makes the runtime evaluate it as code after a delay, which hides the execution from a normal call trace.'; fix = 'Pass a function reference instead of a string, or dispatch through a fixed action table. Never build timer code from input.'; research = 'call-integrity'; mask = $false }
         # Defensive kernel/source-review rules. These flag review subjects, not
         # confirmed vulnerabilities. They are used by the static HEVD study lab.
         @{ id = 'NT-C-DANGEROUS-COPY'; rx = '(?i)\b(memcpy|memmove|RtlCopyMemory|RtlMoveMemory|strcpy|strcat|sprintf|wsprintf|swprintf|wcscpy)\s*\('; sev = 'high'; owasp = 'A03:2021 Injection'; cwe = 'CWE-120'; title = 'Kernel copy or format API review'; why = 'Unbounded copy and format calls need a verified destination capacity and source length before use.'; fix = 'Use a bounded helper with an explicit destination size, validate caller lengths, and check arithmetic before the copy.'; research = 'kernel-source-review'; mask = $false }
@@ -2804,6 +2811,9 @@ function Get-DeepLineRole {
         @{ rx = '(?i)\b(Remove-Item|rm\s+-rf|unlink\w*|rmdir\w*|shutil\.(rmtree|move)|os\.(remove|unlink)\w*|fs\.(unlink|rm|rmdir)\w*|DROP\s+TABLE|TRUNCATE|DELETE\s+FROM)\b'; role = 'destructive file or database operation'; risk = 'high'; explanation = 'Textual clue: this line contains a delete, remove, drop or truncate operation. It may permanently remove data.'; avoid = 'Read the target path or query, require explicit confirmation, keep a backup, and test only in an isolated copy first.'; damage = 'Data loss, broken installs, downtime and recovery cost.' }
         @{ rx = '(?i)\b(exec|spawn|child_process|subprocess|system\(|popen|shell_exec|Runtime\.getRuntime|Start-Process|Invoke-Expression|iex)\b'; role = 'process or code execution'; risk = 'high'; explanation = 'Textual clue: this line can start another program or evaluate a string as code.'; avoid = 'Use a fixed binary with an argument allowlist, avoid shell interpretation, and run in a sandbox with least privilege.'; damage = 'Host compromise, lateral movement, accidental command execution and audit noise.' }
         @{ rx = '(?i)\b(verify\s*=\s*false|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|disable-web-security|alg\s*[:=]\s*none)\b'; role = 'security control disabled'; risk = 'high'; explanation = 'Textual clue: this line appears to turn off a verification or isolation control.'; avoid = 'Fix the certificate, origin or policy problem instead of disabling the control. Require an explicit exception with an owner and expiry.'; damage = 'Interception, forged identities, data exposure and loss of trust.' }
+        @{ rx = '(?i)(__proto__\s*(?:=[^=]|\.[A-Za-z_$][\w$]*\s*=[^=]|["'']?\s*\]\s*=[^=]|["'']?\s*:)|(?:Object|Array|String|Number|Function|Boolean|RegExp|Date|Promise)\.prototype\s*(?:\[[^\]]*\]|\.[A-Za-z_$][\w$]*)\s*=[^=]|[A-Za-z_$][\w$]*\.prototype\s*(?:\[[^\]]*\]|\.[A-Za-z_$][\w$]*)\s*=[^=])'; role = 'prototype tampering surface'; risk = 'high'; explanation = 'Textual clue: this line writes to a shared prototype or touches the __proto__ key. A change there is inherited by many objects, not just the one being edited.'; avoid = 'Keep shared prototypes unchanged. Reject __proto__, constructor and prototype keys when merging input, and use Object.create(null) or Map for untrusted maps.'; damage = 'Validation bypass, corrupted defaults, denial of service and, through gadget code paths, code execution.' }
+        @{ rx = '(?i)(?:^|[^.\w$])(?![A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){0,3}\.prototype\s*[.\[])(?!(?:module|exports|globalThis|process|document|window|global|console|this)\s*\.)[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){1,4}\s*=\s*(?:function\s*(?:[A-Za-z_$][\w$]*)?\s*\(|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>|\{\s*$)'; role = 'runtime method or property replacement (monkey-patch)'; risk = 'high'; explanation = 'Textual clue: this line overwrites an existing property or method with a function. Every later caller reaches the new function while the call site still looks normal.'; avoid = 'Do not mutate an object another part of the program trusts. Wrap it, inject an explicit interface, and if replacement is deliberate, keep the original private, log every call, and state that it is drift detection rather than a sandbox.'; damage = 'Arguments can be read, rewritten, blocked or given a forged result, so the caller acts on a false picture of what happened.' }
+        @{ rx = '(?i)\b(setTimeout|setInterval|setImmediate)\s*\(\s*["''`]'; role = 'delayed string code execution'; risk = 'high'; explanation = 'Textual clue: this line passes a string to a timer, so the runtime evaluates it as code after a delay instead of calling a function.'; avoid = 'Pass a function reference, or dispatch through a fixed action table. Never build timer code from input.'; damage = 'Hidden code execution that is harder to trace than a direct call, plus injection when the string contains input.' }
         @{ rx = '(?i)\b(eval|new\s+Function|document\.write|innerHTML|dangerouslySetInnerHTML)\b'; role = 'dynamic code or DOM injection surface'; risk = 'high'; explanation = 'Textual clue: this line can turn strings into code or markup.'; avoid = 'Use data structures, textContent or a maintained sanitiser. Never pass untrusted input into these APIs.'; damage = 'Script injection, session theft, defacement and credential phishing.' }
         @{ rx = '(?i)\b(password|passwd|secret|api[_-]?key|access[_-]?key|token|credential|jwt|auth)\b'; role = 'authentication or secret handling'; risk = 'med'; explanation = 'Textual clue: this line mentions credentials, tokens or authentication material.'; avoid = 'Use a secret manager, short-lived credentials, least privilege and masked logging. Never print secret values.'; damage = 'Account takeover, cloud key abuse, privacy loss and incident response cost.' }
         @{ rx = '(?i)\b(send|fetch|http|https|axios|requests\.|urllib|socket|XMLHttpRequest|WebClient|Invoke-WebRequest|curl|wget|postMessage)\b'; role = 'network I/O'; risk = 'med'; explanation = 'Textual clue: this line appears to send or receive data over a network.'; avoid = 'Allowlist destinations, keep consoles and agents off the public internet, and verify that no secret or personal data leaves the host.'; damage = 'Data exfiltration, tracking, unintended calls and regulatory exposure.' }
@@ -2862,6 +2872,7 @@ function Get-DeepReasoningPrinciples {
         'Estimate damage in four columns: confidentiality, integrity, availability and recovery cost.',
         'Treat every static result as a lead. Confirm callers, data flow and runtime settings with source review.',
         'Never print secret values in reports; mask them before display or export.',
+        'Check call integrity: a replaced method or a polluted prototype changes what a call does without changing the call site, so verify the object and the arguments, not just the method name.',
         'If a line cannot be explained honestly, mark it for manual review instead of guessing.'
     )
 }
@@ -2915,6 +2926,7 @@ function Invoke-CodeAudit {
     $fileListLimited = $false
     $claimMismatchCount = 0
     $deepHighRiskCount = 0
+    $callIntegrityIds = @('NT-CODE-029', 'NT-CODE-030', 'NT-CODE-031')
 
     Write-Audit 'codeaudit' ('Static code review ({0} file(s))' -f $files.Count) @{ path = $root }
     Write-Evt 'log' 'ok' ('Code audit start - ' + $root + ' (' + [string]$files.Count + ' file(s))')
@@ -3035,6 +3047,8 @@ function Invoke-CodeAudit {
 
     $bySev = @{ high = 0; med = 0; low = 0; info = 0 }
     foreach ($x in $findings) { if ($bySev.ContainsKey($x.sev)) { $bySev[$x.sev]++ } }
+    $callIntegrityCount = 0
+    foreach ($x in $findings) { if ($callIntegrityIds -contains [string]$x.id) { $callIntegrityCount++ } }
     $langRows = @()
     foreach ($k in $languages.Keys) { $langRows += @{ name = $k; count = $languages[$k] } }
 
@@ -3063,6 +3077,8 @@ function Invoke-CodeAudit {
         reviewLines = $reviewRows.Count
         claimMismatches = $claimMismatchCount
         deepHighRisk = $deepHighRiskCount
+        callIntegrityFindings = $callIntegrityCount
+        callIntegrityRules = @($callIntegrityIds)
         fileListLimited = $fileListLimited
         policy = 'Static, read-only review of local files. No source is executed, no dependency is installed, and no secret value is printed in full.'
     }
@@ -3081,6 +3097,7 @@ function Invoke-CodeAudit {
         phase = 'codeaudit'; path = $root; files = $files.Count; scanned = $scanned
         findings = $findings.Count; high = $bySev.high; med = $bySev.med; low = $bySev.low; info = $bySev.info
         deep = $deep; reviewLines = $reviewRows.Count; claimMismatches = $claimMismatchCount; deepHighRisk = $deepHighRiskCount
+        callIntegrityFindings = $callIntegrityCount; callIntegrityRules = @($callIntegrityIds)
         fileListLimited = $fileListLimited
     }
 }

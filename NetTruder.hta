@@ -273,8 +273,14 @@
           </select>
           <input id="codeDescription" class="procsearch deepdesc" type="text" spellcheck="false" placeholder="program description (optional; blank reads README / package)" />
           <button id="btnDeepGuide" class="mini">DEEP GUIDE</button>
+          <button id="btnCallGuide" class="mini">CALL INTEGRITY</button>
           <div class="grow"></div>
           <span class="micro">STATIC TEXT REVIEW / NOT RUNTIME VERIFIED / NO EXECUTION</span>
+        </div>
+        <div class="callnote">
+          <b>CALL INTEGRITY</b>
+          <span>S.sh.Run is looked up at call time. A replacement in that slot can read, rewrite, block or forge a shell call. NetTruder's guard checks engine launches against the request file and logs every call: drift detection, not a sandbox.</span>
+          <button id="btnCallNoteGuide" class="mini">WHY POWERFUL / DANGEROUS</button>
         </div>
         <div class="row actions codefilters">
           <button id="btnHevdAudit" class="mini">HEVD SOURCE</button>

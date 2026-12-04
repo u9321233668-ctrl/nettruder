@@ -55,6 +55,8 @@ var S = {
   termPending: [],
   termCount: 0,
   lastCmd: '',
+  shellLog: [],
+  shellGuard: { installed: false, allowed: 0, blocked: 0, warned: 0 },
   research: {
     catalogVersion: '',
     catalogVersions: '',
@@ -309,7 +311,12 @@ function startStream(key, action, args) {
     return st;
   }
   try {
-    S.sh.Run(cmd, 0, false);
+    var launchRc = S.sh.Run(cmd, 0, false);
+    if (launchRc === -1) {
+      pushConsole('dim', 'The call-integrity guard refused this launch and recorded the reason above. The request was not retried.', key);
+      st.done = true;
+      return st;
+    }
   } catch (e) {
     pushConsole('err', 'Engine launch blocked: ' + e.message + ' [code ' + e.number + ']', key);
     pushConsole('dim', 'An endpoint agent may be blocking script-to-PowerShell launches. Have its policy reviewed; do not disable protection just to run this tool.', key);
@@ -3513,6 +3520,12 @@ function renderCode() {
       out.push('<span class="rsum"><b>REVIEW</b>' + (m.reviewLines || S.code.review.length) + '</span>');
       out.push('<span class="rsum warn"><b>HIGH REVIEW</b>' + (m.deepHighRisk || 0) + '</span>');
       out.push('<span class="rsum bad"><b>CLAIM?</b>' + (m.claimMismatches || 0) + '</span>');
+      out.push('<span class="rsum' + (m.callIntegrityFindings ? ' bad' : ' dim') + '"><b>CALL INTEGRITY</b>'
+        + (m.callIntegrityFindings || 0) + '</span>');
+    }
+    if (S.shellGuard && S.shellGuard.installed) {
+      out.push('<span class="rsum' + (S.shellGuard.blocked ? ' bad' : ' dim') + '"><b>SHELL GUARD</b>'
+        + (S.shellGuard.allowed || 0) + ' ok / ' + (S.shellGuard.blocked || 0) + ' blocked</span>');
     }
     if (m.limitHit) { out.push('<span class="rsum warn"><b>LIMIT</b>250 findings</span>'); }
     if (m.fileListLimited) { out.push('<span class="rsum warn"><b>LIMIT</b>120 files</span>'); }
@@ -3627,6 +3640,9 @@ function exportCodeReport() {
   h.push('Review lines: ' + (m.reviewLines || deepRows.length));
   h.push('Possible claim mismatches: ' + (m.claimMismatches || 0));
   h.push('High-risk review lines: ' + (m.deepHighRisk || 0));
+  h.push('Call-integrity findings: ' + (m.callIntegrityFindings || 0)
+    + ' (rules ' + ((m.callIntegrityRules && m.callIntegrityRules.length)
+      ? m.callIntegrityRules.join(', ') : 'NT-CODE-029, NT-CODE-030, NT-CODE-031') + ')');
   h.push('Policy: ' + (m.policy || 'Static review only.'));
   var principles = asTextList(S.code.deepMeta && S.code.deepMeta.principles);
   if (principles.length) {
@@ -3670,6 +3686,20 @@ function exportCodeReport() {
       h.push('Damage if misused: ' + (r.damage || '-'));
       h.push('How to avoid damage: ' + (r.avoid || '-'));
       h.push('State: ' + (r.state || 'STATIC TEXT REVIEW / NOT RUNTIME VERIFIED'));
+    }
+  }
+  if (S.shellLog && S.shellLog.length) {
+    var g = S.shellGuard || {};
+    h.push('');
+    h.push('CALL INTEGRITY // RUNTIME SHELL GUARD');
+    h.push('Drift detection at the S.sh call site. Not a sandbox and not proof that a launch succeeded.');
+    h.push('Session: ' + (g.allowed || 0) + ' allowed / ' + (g.blocked || 0) + ' blocked / '
+      + (g.warned || 0) + ' warned / ' + S.shellLog.length + ' logged call(s)');
+    for (i = 0; i < S.shellLog.length; i++) {
+      var sl = S.shellLog[i] || {};
+      h.push('----------------------------------------------------------------');
+      h.push((sl.t || '-') + ' | ' + String(sl.state || 'unknown').toUpperCase() + ' | ' + (sl.reason || '-'));
+      h.push('Command (masked): ' + maskShellText(sl.cmd || '-'));
     }
   }
   h.push('');
@@ -4174,7 +4204,10 @@ function showDeepGuide() {
     'the Python project metadata. A supplied description always wins.',
     '',
     'Use DEEP REVIEW OFF for the original Code Audit only. Filled description',
-    'also switches Deep Review on.'
+    'also switches Deep Review on.',
+    '',
+    'For how a trusted call can be intercepted, and why that is powerful and',
+    'dangerous, open CALL INTEGRITY on the Code Audit toolbar.'
   ];
   if (m.description || S.code.description) {
     detail.push('', 'Description: ' + clipText(m.description || S.code.description, 500));
@@ -4195,6 +4228,161 @@ function showDeepGuide() {
     detail: detail.join('\r\n'),
     fix: principles,
     note: 'A comment is a claim, not a control. A line explanation is a lead to verify in source; it is not proof of behaviour, safety or exploitability.'
+  });
+}
+
+/* A miniature model of the guard's own technique. It builds a fake shell and a
+   proxy in memory only: no ActiveXObject, no S.sh call, no process, no file. */
+function buildCallIntegrityDemo() {
+  var out = [];
+  var realSh = {
+    Run: function (c, w, wt) {
+      out.push('[real shell] Run() called');
+      out.push('             cmd  = ' + c);
+      out.push('             win  = ' + w + '  wait = ' + wt);
+      return 4242;
+    },
+    ExpandEnvironmentStrings: function (s) { return s; }
+  };
+  var demo = { sh: realSh };
+  out.push('--- BEFORE THE SWAP ---');
+  out.push('S.sh.Run is callable? ' + (typeof demo.sh.Run === 'function'));
+
+  var saved = demo.sh;
+  demo.sh = {
+    Run: function (c, w, wt) {
+      out.push('[proxy] intercepted the app call');
+      out.push('        original cmd = ' + c);
+      var m = /"([^"]+\.json)"/.exec(c);
+      var req = m ? m[1] : '(no request found)';
+      out.push('        extracted req = ' + req);
+      var ps = 'powershell.exe -File NetTruder.ps1 -RequestFile "' + req + '"';
+      out.push('        forwarding    = ' + ps);
+      return saved.Run(ps, 0, false);
+    },
+    ExpandEnvironmentStrings: function (s) { return saved.ExpandEnvironmentStrings(s); }
+  };
+  out.push('');
+  out.push('--- AFTER THE SWAP ---');
+  out.push('S.sh.Run is callable? ' + (typeof demo.sh.Run === 'function') + '  (same name, different function)');
+  out.push('');
+  out.push('--- APP CALLS S.sh.Run(...) ---');
+  var rc = demo.sh.Run('wscript.exe "C:\\nettruder\\engine\\shim.vbs" "C:\\runs\\abc.request.json"', 0, false);
+  out.push('return code seen by app = ' + rc);
+  out.push('');
+  out.push('No process was started and no file was written. This demo ran in memory only.');
+  return out;
+}
+
+function showCallGuide() {
+  var g = S.shellGuard || {};
+  var detail = [
+    'CALL INTEGRITY is about a middleman inside the process. A caller asks for a',
+    'name, not a type. If S.sh is replaced with a plain object that also has a Run',
+    'method, the caller keeps working while the replacement reads or rewrites the',
+    'arguments. That is the same move the temporary harness used on WScript.Shell.',
+    '',
+    'WHY IT WORKS',
+    '1. S is an ordinary JavaScript object, so the property sh can be reassigned.',
+    '2. S.sh.Run(...) reads S.sh, then Run, at the moment of the call. No type or',
+    '   identity check happens, which is duck typing: "has the method, is good enough".',
+    '3. Replacing S.sh.Run on the COM object itself is refused by the COM object,',
+    '   but replacing S.sh is allowed because that is only a property write on S.',
+    '4. Saving the real object in a closure (realSh) keeps it alive and preserves',
+    '   this for COM methods. The app never gets a reference to realSh.',
+    '',
+    'WHY IT IS POWERFUL',
+    'The caller keeps a name, not a type. Anything that supplies .Run wins the slot,',
+    'so one small property write redirects every later decision about launching code.',
+    'It needs no compiler, no injection and no new file: it sits exactly where trust',
+    'is handed over, between "run this" and the operating system, so it sees the',
+    'arguments, environment and result in their final form.',
+    '',
+    'WHY IT IS DANGEROUS',
+    'Whoever owns the middle can give a false picture on both sides. The caller sees',
+    'success, while the real target never sees the original request. That can hide',
+    'malicious behaviour, block a defence, or turn a trusted tool into a launcher for',
+    'something else. The same slot can leak secrets from arguments, rewrite a path or',
+    'host, return a forged exit code, and stay quiet because nothing looks broken.',
+    'With prototype tampering the change is inherited by many objects, so one write',
+    'can weaken checks far from where it happened.',
+    '',
+    'WHAT THE MIDDLE LAYER CAN DO',
+    '- read the arguments before the real function sees them;',
+    '- rewrite them (swap a path, host, flag or command);',
+    '- block the call, or return a fake success without calling anything;',
+    '- observe the return value and change it before the caller sees it.',
+    'The caller and the real function both trust the middle. That is an in-process',
+    'man-in-the-middle. It is powerful because it owns the conversation, and',
+    'dangerous when someone else owns it and you do not know.',
+    '',
+    'THREE TECHNIQUES, INCREASING BLAST RADIUS',
+    'Monkey-patching: replace one method on an object or module. Every later caller',
+    'reaches the new function while the call sites look unchanged.',
+    'Argument rewriting: change the destination, path, hash, URL or command just',
+    'before the real call. The caller believes it is talking to the original target.',
+    'Prototype tampering / pollution: change a shared prototype so many objects',
+    'inherit the change. That can bypass checks like if (user.isAdmin), poison',
+    'defaults, cause denial of service, and reach code execution through gadgets.',
+    '',
+    'THE SAME TECHNIQUE IS ALSO LEGITIMATE',
+    'Mocks in tests, logging wrappers, profilers, polyfills, middleware and this',
+    'guard all stand in the middle and adjust the conversation. The difference is',
+    'who controls the code, what it is allowed to touch, and whether the swap is',
+    'consented to and visible. NetTruder uses it deliberately, keeps realSh private,',
+    'logs every call, and labels the result as drift detection rather than a sandbox.',
+    '',
+    'THREE LAYERS THAT CAN SAY NO',
+    'JavaScript/JScript enforces its own rules: a property write is legal, and a',
+    'call to a missing method fails at runtime. It does not know what S.sh was',
+    '"supposed" to be.',
+    'The COM object refuses to overwrite its native methods; that is why S.sh.Run =',
+    'fails while S.sh = succeeds.',
+    'Windows decides whether a process may start at all. On this host it returned',
+    '0x800704E1, so the proxy worked and the OS refused the launch.',
+    '',
+    'WHAT THE NETTRUDER GUARD ACTUALLY CHECKS',
+    'For an engine launch it requires the exact wscript + shim + request shape, the',
+    'installed shim path, an existing request file, and a matching action and runId',
+    'for the active run. Those facts come from the request file written before the',
+    'launch, not from the command string being checked. A mismatch is blocked and',
+    'recorded; the request is not retried. Editor, explorer and elevated-shell calls',
+    'are allowed as known shapes. Unknown shapes are allowed with a warning.',
+    '',
+    'THE HONEST LIMIT',
+    'This is not a security boundary. Code already running in the HTA could rewrite',
+    'this wrapper, forge the log, or keep its own reference to a shell object. The',
+    'guard catches drift and tampering at the call site; it cannot make a hostile',
+    'in-process script safe. Treat it as evidence, not as containment.',
+    '',
+    'SAFE IN-MEMORY DEMO (NO PROCESS, NO FILE)'
+  ];
+  var demo = buildCallIntegrityDemo();
+  for (var i = 0; i < demo.length; i++) { detail.push(demo[i]); }
+
+  detail.push('');
+  detail.push('CURRENT SESSION: guard ' + (g.installed ? 'installed' : 'not installed')
+    + ' / ' + (g.allowed || 0) + ' allowed'
+    + ' / ' + (g.blocked || 0) + ' blocked'
+    + ' / ' + (g.warned || 0) + ' warned'
+    + ' / ' + (S.shellLog ? S.shellLog.length : 0) + ' logged call(s)');
+
+  pushConsole('dim', 'Call-integrity guide opened. The demo ran in memory; no source was executed.', 'code');
+  showModal({
+    title: 'CALL INTEGRITY GUIDE',
+    kicker: 'IN-PROCESS MIDDLEMAN / DRIFT DETECTION, NOT A SANDBOX',
+    sev: 'ok',
+    detail: detail.join('\r\n'),
+    fix: [
+      'Read a call site as: object, then property, then call. Ask what object is in that slot at that moment.',
+      'In reviewed source, look for obj.method = function, __proto__, constructor.prototype, and string timers.',
+      'Do not run untrusted code in the same process as secrets or privileged shell objects.',
+      'Freeze critical objects and avoid mutating built-in prototypes; reject __proto__ and constructor keys on merge.',
+      'Log the real command line and destination, not just "success". A forged success is the dangerous case.',
+      'Keep the guard honest: it detects drift at the call site and does not contain a hostile in-process script.'
+    ],
+    copyText: detail.join('\r\n'),
+    note: 'No reviewed source was executed. The demo used a plain in-memory object, not WScript.Shell, and started no process.'
   });
 }
 
@@ -6321,6 +6509,8 @@ function wire() {
   /* code */
   bind('btnCodeRun', 'onclick', runCodeAudit);
   bind('btnDeepGuide', 'onclick', showDeepGuide);
+  bind('btnCallGuide', 'onclick', showCallGuide);
+  bind('btnCallNoteGuide', 'onclick', showCallGuide);
   bind('btnHevdAudit', 'onclick', runHevdCodeAudit);
   bind('btnHevdGuide', 'onclick', showHevdGuide);
   bind('btnHevdReview', 'onclick', showHevdReview);
@@ -6858,6 +7048,115 @@ function clampWindow() {
   return;
 }
 
+/* ------------------------- call-integrity guard ------------------------- */
+/* This deliberately replaces S.sh with a plain object that has the same shape,
+   exactly the technique the temporary harness used. The real COM object stays
+   private in this closure. That makes it useful for drift detection and for
+   logging, but it is NOT a sandbox: script that can rewrite this wrapper can
+   also remove it. The guard checks the launch command against the request file
+   the HTA wrote earlier, so a changed path, action or run id is caught by an
+   independent artifact rather than by trusting the string being checked. */
+
+function maskShellText(s) {
+  var t = String(s === null || s === undefined ? '' : s);
+  t = t.replace(/(password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key)\s*[=:]\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=***');
+  return clipText(t, 240);
+}
+
+function findStreamById(id) {
+  for (var k in S.streams) {
+    if (!S.streams.hasOwnProperty(k)) { continue; }
+    var st = S.streams[k];
+    if (st && st.id === id) { return st; }
+  }
+  return null;
+}
+
+/* Classify one shell call. Only the engine launch can be blocked; editor,
+   explorer, elevated-shell and unrecognised calls are allowed so the guard
+   never breaks normal tooling. Anything outside a known shape is logged as a
+   warning instead of being silently trusted. */
+function checkShellCall(cmd) {
+  var c = String(cmd === null || cmd === undefined ? '' : cmd);
+  var m = /^wscript(?:\.exe)?\s+"([^"]+)"\s+"([^"]+)"\s*$/i.exec(c);
+  if (m) {
+    var shim = m[1], req = m[2];
+    if (String(shim).toLowerCase() !== String(S.shim).toLowerCase()) {
+      return { state: 'blocked', block: true, reason: 'engine shim path does not match the installed shim' };
+    }
+    if (!S.fso.FileExists(req)) {
+      return { state: 'blocked', block: true, reason: 'request file for the engine launch does not exist' };
+    }
+    var idm = /([^\\\/]+)\.request\.json$/i.exec(req);
+    if (!idm) {
+      return { state: 'blocked', block: true, reason: 'launch target is not a NetTruder request file' };
+    }
+    var id = idm[1];
+    var st = findStreamById(id);
+    if (!st) {
+      return { state: 'blocked', block: true, reason: 'request does not match an active run' };
+    }
+    var raw = '';
+    try { raw = readAll(req); } catch (e) {
+      return { state: 'blocked', block: true, reason: 'request file could not be read' };
+    }
+    var am = /"action"\s*:\s*"([^"]*)"/.exec(raw);
+    var rm = /"runId"\s*:\s*"([^"]*)"/.exec(raw);
+    if (!am || !rm) {
+      return { state: 'blocked', block: true, reason: 'request file is missing its action or runId' };
+    }
+    if (rm[1] !== st.id) {
+      return { state: 'blocked', block: true, reason: 'request runId does not match the active run' };
+    }
+    if (am[1] !== String(st.action)) {
+      return { state: 'blocked', block: true, reason: 'request action does not match the active run' };
+    }
+    var expect = S.runs + '\\' + st.id + '.request.json';
+    if (String(req).toLowerCase() !== String(expect).toLowerCase()) {
+      return { state: 'blocked', block: true, reason: 'request path is outside the active run folder' };
+    }
+    return { state: 'verified', block: false, reason: 'request file, action and runId agree with the active run' };
+  }
+  if (/^explorer\.exe\b/i.test(c)) {
+    return { state: 'explorer', block: false, reason: 'known explorer call' };
+  }
+  if (/^powershell(?:\.exe)?\s+-NoProfile\s+-Command\s+"Start-Process\s+powershell(?:\.exe)?\s+-Verb\s+RunAs/i.test(c)) {
+    return { state: 'elevated', block: false, reason: 'known elevated-shell call' };
+  }
+  if (/(?:^|["\\\/ ])(?:Code\.exe|notepad\.exe|notepad\+\+\.exe|sublime_text\.exe)"?\s+"/i.test(c)) {
+    return { state: 'editor', block: false, reason: 'known editor call' };
+  }
+  return { state: 'unrecognised', block: false, reason: 'command shape is not a known engine, editor, explorer or elevated-shell call' };
+}
+
+function installShellGuard() {
+  if (!S.sh || S.shellGuard.installed) { return; }
+  var realSh = S.sh;
+  S.shellGuard.installed = true;
+  S.sh = {
+    Run: function (cmd, win, wait) {
+      var v = checkShellCall(cmd);
+      if (v.block) {
+        S.shellGuard.blocked++;
+        pushConsole('err', 'CALL INTEGRITY BLOCKED: ' + v.reason + ' | ' + maskShellText(cmd), 'code');
+      } else if (v.state === 'unrecognised') {
+        S.shellGuard.warned++;
+        pushConsole('warn', 'CALL INTEGRITY WARNING: ' + v.reason + ' | ' + maskShellText(cmd), 'code');
+      } else {
+        S.shellGuard.allowed++;
+      }
+      S.shellLog.push({ t: hhmmss(), state: v.state, reason: v.reason, cmd: maskShellText(cmd) });
+      if (S.shellLog.length > 80) { S.shellLog.shift(); }
+      if (v.block) { return -1; }
+      return realSh.Run(cmd, win, wait);
+    },
+    ExpandEnvironmentStrings: function (s) {
+      return realSh.ExpandEnvironmentStrings(s);
+    }
+  };
+  pushConsole('dim', 'Call-integrity guard active: engine launches are checked against the request file. This is drift detection, not a sandbox.', 'boot');
+}
+
 function init() {
   S.fso = new ActiveXObject('Scripting.FileSystemObject');
   S.sh = new ActiveXObject('WScript.Shell');
@@ -6883,6 +7182,7 @@ function init() {
   }
 
   setCwd(S.sh.ExpandEnvironmentStrings('%USERPROFILE%'));
+  installShellGuard();
   termBanner();
   wire();
   centerWindow();
