@@ -2736,6 +2736,18 @@ function Get-CodeRuleSet {
         @{ id = 'NT-CODE-029'; rx = '(?i)(?:^|[^.\w$])(?![A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){0,3}\.prototype\s*[.\[])(?!(?:module|exports|globalThis|process|document|window|global|console|this)\s*\.)[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){1,4}\s*=\s*(?:function\s*(?:[A-Za-z_$][\w$]*)?\s*\(|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>|\{\s*$)'; sev = 'high'; owasp = 'A04:2021 Insecure Design'; cwe = 'CWE-915'; title = 'Runtime method or property replacement'; why = 'Assigning a function or a new object over an existing property (monkey-patching) changes what every later caller does without changing the call sites.'; fix = 'Wrap the original object instead of mutating it, or inject an explicit interface. If a replacement is intentional, keep the original private in a closure, log every call, and document that it is not a security boundary.'; research = 'call-integrity'; mask = $false }
         @{ id = 'NT-CODE-030'; rx = '(?i)(__proto__\s*(?:=[^=]|\.[A-Za-z_$][\w$]*\s*=[^=]|["'']?\s*\]\s*=[^=]|["'']?\s*:)|(?:Object|Array|String|Number|Function|Boolean|RegExp|Date|Promise)\.prototype\s*(?:\[[^\]]*\]|\.[A-Za-z_$][\w$]*)\s*=[^=]|[A-Za-z_$][\w$]*\.prototype\s*(?:\[[^\]]*\]|\.[A-Za-z_$][\w$]*)\s*=[^=])'; sev = 'high'; owasp = 'A08:2021 Software and Data Integrity Failures'; cwe = 'CWE-1321'; title = 'Prototype tampering or pollution'; why = 'Writing to __proto__ or a shared prototype changes behaviour for every object that inherits from it, which can bypass later checks or corrupt defaults.'; fix = 'Never merge untrusted keys into objects. Reject __proto__, constructor and prototype keys, use Object.create(null) or Map for untrusted maps, and keep shared prototypes unchanged.'; research = 'call-integrity'; mask = $false }
         @{ id = 'NT-CODE-031'; rx = '(?i)\b(setTimeout|setInterval|setImmediate)\s*\(\s*["''`]'; sev = 'med'; owasp = 'A03:2021 Injection'; cwe = 'CWE-94'; title = 'Delayed string code execution'; why = 'Passing a string to a timer makes the runtime evaluate it as code after a delay, which hides the execution from a normal call trace.'; fix = 'Pass a function reference instead of a string, or dispatch through a fixed action table. Never build timer code from input.'; research = 'call-integrity'; mask = $false }
+        # Linux / Unix source rules. These read shell scripts, service units and
+        # container files as text. They are static leads about execution context:
+        # who runs the line, with which privileges, and where the code came from.
+        @{ id = 'NT-CODE-032'; rx = '(?i)\b(curl|wget)\b[^\r\n]{0,200}\|\s*(sudo\s+)?(sh|bash|zsh|dash|ksh)\b'; sev = 'high'; owasp = 'A08:2021 Software and Data Integrity Failures'; cwe = 'CWE-494'; title = 'Download piped into a shell'; why = 'A fetched stream is executed immediately as a script, so there is no chance to inspect or verify what was downloaded.'; fix = 'Download to a fixed path, verify a signature or pinned digest, review the text, then run it explicitly. Never pipe an unverified response into a shell.'; research = 'linux'; mask = $false }
+        @{ id = 'NT-CODE-033'; rx = '(?i)\bchmod\s+(?:-R\s+)?(?:0?777|0?666|a\+rwx|o\+w|a=w)\b'; sev = 'high'; owasp = 'A05:2021 Security Misconfiguration'; cwe = 'CWE-732'; title = 'World-writable permission change'; why = 'A world-writable file or directory can be modified by any local user, which changes who can influence the program later.'; fix = 'Grant the minimum mode to the minimum group, keep configuration and executables owned by a dedicated account, and check the resulting mode.'; research = 'linux'; mask = $false }
+        @{ id = 'NT-CODE-034'; rx = '(?i)StrictHostKeyChecking\s*=\s*no\b'; sev = 'high'; owasp = 'A02:2021 Cryptographic Failures'; cwe = 'CWE-295'; title = 'SSH host identity check disabled'; why = 'Accepting an unknown host key removes the check that the destination is the server you expect.'; fix = 'Distribute known_hosts through a trusted channel and keep strict checking on. Use a short-lived exception only in an isolated lab.'; research = 'linux'; mask = $false }
+        @{ id = 'NT-CODE-035'; rx = '(?i)(\b(docker|podman)\s+run\b[^\r\n]{0,160}(--privileged\b|--pid\s*=\s*host\b|--net\s*=\s*host\b|--ipc\s*=\s*host\b)|-v\s+[/\\]+\s*:\s*[/\\]+(?:\s|$))'; sev = 'high'; owasp = 'A05:2021 Security Misconfiguration'; cwe = 'CWE-250'; title = 'Container isolation weakened'; why = 'Privileged mode, host namespaces or a host root mount remove the separation that the container was supposed to provide.'; fix = 'Use the smallest capability set, keep namespaces separate, mount only the specific path needed, and document why any exception exists.'; research = 'linux'; mask = $false }
+        @{ id = 'NT-CODE-036'; rx = '(?i)\beval\b\s*\(?[^;\r\n]{0,120}(?:\$\((?![^)]*\$null)|\$\{[A-Za-z_]|sys\.argv|os\.environ|getenv\s*\(|input\s*\()'; sev = 'high'; owasp = 'A03:2021 Injection'; cwe = 'CWE-94'; title = 'External input reaches eval'; why = 'eval turns a string into code in the current process, so input that reaches it can run with that process privileges.'; fix = 'Replace it with a fixed action table or a validated parser, and never build code from arguments, environment variables or stdin.'; research = 'linux'; mask = $false }
+        @{ id = 'NT-CODE-037'; rx = '(?i)\bNOPASSWD\s*:\s*ALL\b'; sev = 'high'; owasp = 'A01:2021 Broken Access Control'; cwe = 'CWE-250'; title = 'Passwordless privilege grant'; why = 'A passwordless rule lets whoever controls that account run commands as another user without re-authentication.'; fix = 'Grant one specific command to one specific account, require authentication, and review the rule with the same care as an admin credential.'; research = 'linux'; mask = $false }
+        @{ id = 'NT-CODE-038'; rx = '(?i)^\s*FROM\s+[^\s#]+:latest\b'; sev = 'med'; owasp = 'A08:2021 Software and Data Integrity Failures'; cwe = 'CWE-1104'; title = 'Unpinned container base image'; why = 'A moving tag means the base image can change without a source change, so a build is not reproducible or reviewable.'; fix = 'Pin the image by digest, record its provenance, and rebuild deliberately when an update is approved.'; research = 'linux'; mask = $false }
+        @{ id = 'NT-CODE-039'; rx = '(?i)(^\s*User\s*=\s*root\b|^\s*\*\s+\*\s+\*\s+\*\s+\*\s+root\b)'; sev = 'med'; owasp = 'A05:2021 Security Misconfiguration'; cwe = 'CWE-250'; title = 'Scheduled or service root execution'; why = 'Work that starts as root at boot or on a timer inherits full local privileges even when the task itself needs few.'; fix = 'Use a dedicated unprivileged account and grant only the specific file or capability the task needs.'; research = 'linux'; mask = $false }
+        @{ id = 'NT-CODE-040'; rx = '(?i)\b(chmod|chown)\b[^\r\n]{0,80}(\.ssh|id_rsa|credentials|\.env|\.npmrc|\.aws|kube/config)'; sev = 'high'; owasp = 'A05:2021 Security Misconfiguration'; cwe = 'CWE-732'; title = 'Credential path permission change'; why = 'Changing ownership or mode on a credential path can expose keys or configuration to other local users.'; fix = 'Keep credential files readable only by their owner, verify the mode after the change, and avoid broad recursive rules on key directories.'; research = 'linux'; mask = $false }
         # Defensive kernel/source-review rules. These flag review subjects, not
         # confirmed vulnerabilities. They are used by the static HEVD study lab.
         @{ id = 'NT-C-DANGEROUS-COPY'; rx = '(?i)\b(memcpy|memmove|RtlCopyMemory|RtlMoveMemory|strcpy|strcat|sprintf|wsprintf|swprintf|wcscpy)\s*\('; sev = 'high'; owasp = 'A03:2021 Injection'; cwe = 'CWE-120'; title = 'Kernel copy or format API review'; why = 'Unbounded copy and format calls need a verified destination capacity and source length before use.'; fix = 'Use a bounded helper with an explicit destination size, validate caller lengths, and check arithmetic before the copy.'; research = 'kernel-source-review'; mask = $false }
@@ -2810,6 +2822,11 @@ function Get-DeepLineRole {
         @{ rx = '(?i)^\s*(//+|#+|;+|%+|--+|/\*+|\*|<!--|<#+)'; role = 'comment / documentation'; risk = 'none'; explanation = 'Textual clue: the line starts with a comment marker. It states intent; it does not prove the code follows it.'; avoid = 'Treat comments as claims to verify against nearby code. Do not change a control because a comment says it is safe.'; damage = 'A stale comment can create false assurance and lead to unsafe edits.' }
         @{ rx = '(?i)\b(Remove-Item|rm\s+-rf|unlink\w*|rmdir\w*|shutil\.(rmtree|move)|os\.(remove|unlink)\w*|fs\.(unlink|rm|rmdir)\w*|DROP\s+TABLE|TRUNCATE|DELETE\s+FROM)\b'; role = 'destructive file or database operation'; risk = 'high'; explanation = 'Textual clue: this line contains a delete, remove, drop or truncate operation. It may permanently remove data.'; avoid = 'Read the target path or query, require explicit confirmation, keep a backup, and test only in an isolated copy first.'; damage = 'Data loss, broken installs, downtime and recovery cost.' }
         @{ rx = '(?i)\b(exec|spawn|child_process|subprocess|system\(|popen|shell_exec|Runtime\.getRuntime|Start-Process|Invoke-Expression|iex)\b'; role = 'process or code execution'; risk = 'high'; explanation = 'Textual clue: this line can start another program or evaluate a string as code.'; avoid = 'Use a fixed binary with an argument allowlist, avoid shell interpretation, and run in a sandbox with least privilege.'; damage = 'Host compromise, lateral movement, accidental command execution and audit noise.' }
+        @{ rx = '(?i)\b(curl|wget)\b[^\r\n]{0,200}\|\s*(sudo\s+)?(sh|bash|zsh|dash|ksh)\b'; role = 'download piped to a shell'; risk = 'high'; explanation = 'Textual clue: a fetched stream is sent directly to a shell. The code being executed is not visible in the file until after the download.'; avoid = 'Download to a file, check a signature or pinned digest, read it, then execute explicitly. Trust the source and the transport, not the pipe.'; damage = 'Remote code execution, supply-chain compromise and persistence if the fetched script is malicious or replaced in transit.' }
+        @{ rx = '(?i)\b(chmod\s+(?:-R\s+)?(?:0?777|0?666|a\+rwx|o\+w|a=w)|chown\s+[^\r\n]*(\.ssh|id_rsa|credentials|\.env))\b'; role = 'file permission or ownership change'; risk = 'high'; explanation = 'Textual clue: this line changes who can read, write or execute a file. On Linux, permission bits are the access boundary.'; avoid = 'Use the least-permissive mode, avoid world-writable bits, and inspect key/credential paths before a recursive rule.'; damage = 'Local privilege escalation, tampered scripts, or exposed credentials when a private file becomes readable.' }
+        @{ rx = '(?i)(--privileged\b|--pid\s*=\s*host\b|--net\s*=\s*host\b|-v\s+[/\\]+\s*:\s*[/\\]+)'; role = 'container isolation boundary weakened'; risk = 'high'; explanation = 'Textual clue: a container option removes an isolation boundary (privileged, host namespace, or host root mount).'; avoid = 'Drop privileges, keep namespaces separate, and mount only a specific path. Treat an exception as a security decision, not a convenience flag.'; damage = 'Container escape surface, host file access, or the same network view as the host.' }
+        @{ rx = '(?i)^\s*(FROM\s+[^\s#]+:latest\b|User\s*=\s*root\b)\s*$'; role = 'container or service privilege/configuration choice'; risk = 'med'; explanation = 'Textual clue: the line pins a moving base image or runs as root. It is a build/runtime decision, not proof of compromise.'; avoid = 'Pin images by digest and run as an unprivileged user unless a specific privileged operation is required and reviewed.'; damage = 'Unreproducible builds, surprise upstream changes, or unnecessary root blast radius.' }
+        @{ rx = '(?i)\bNOPASSWD\s*:\s*ALL\b'; role = 'privilege escalation rule'; risk = 'high'; explanation = 'Textual clue: a sudoers-style rule grants commands without a password prompt. It changes who can cross the privilege boundary.'; avoid = 'Grant the narrowest command, keep authentication, and require change review for privilege rules.'; damage = 'If the account is compromised, an attacker gains the granted privilege immediately.' }
         @{ rx = '(?i)\b(verify\s*=\s*false|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|disable-web-security|alg\s*[:=]\s*none)\b'; role = 'security control disabled'; risk = 'high'; explanation = 'Textual clue: this line appears to turn off a verification or isolation control.'; avoid = 'Fix the certificate, origin or policy problem instead of disabling the control. Require an explicit exception with an owner and expiry.'; damage = 'Interception, forged identities, data exposure and loss of trust.' }
         @{ rx = '(?i)(__proto__\s*(?:=[^=]|\.[A-Za-z_$][\w$]*\s*=[^=]|["'']?\s*\]\s*=[^=]|["'']?\s*:)|(?:Object|Array|String|Number|Function|Boolean|RegExp|Date|Promise)\.prototype\s*(?:\[[^\]]*\]|\.[A-Za-z_$][\w$]*)\s*=[^=]|[A-Za-z_$][\w$]*\.prototype\s*(?:\[[^\]]*\]|\.[A-Za-z_$][\w$]*)\s*=[^=])'; role = 'prototype tampering surface'; risk = 'high'; explanation = 'Textual clue: this line writes to a shared prototype or touches the __proto__ key. A change there is inherited by many objects, not just the one being edited.'; avoid = 'Keep shared prototypes unchanged. Reject __proto__, constructor and prototype keys when merging input, and use Object.create(null) or Map for untrusted maps.'; damage = 'Validation bypass, corrupted defaults, denial of service and, through gadget code paths, code execution.' }
         @{ rx = '(?i)(?:^|[^.\w$])(?![A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){0,3}\.prototype\s*[.\[])(?!(?:module|exports|globalThis|process|document|window|global|console|this)\s*\.)[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){1,4}\s*=\s*(?:function\s*(?:[A-Za-z_$][\w$]*)?\s*\(|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>|\{\s*$)'; role = 'runtime method or property replacement (monkey-patch)'; risk = 'high'; explanation = 'Textual clue: this line overwrites an existing property or method with a function. Every later caller reaches the new function while the call site still looks normal.'; avoid = 'Do not mutate an object another part of the program trusts. Wrap it, inject an explicit interface, and if replacement is deliberate, keep the original private, log every call, and state that it is drift detection rather than a sandbox.'; damage = 'Arguments can be read, rewritten, blocked or given a forged result, so the caller acts on a false picture of what happened.' }
@@ -2873,6 +2890,7 @@ function Get-DeepReasoningPrinciples {
         'Treat every static result as a lead. Confirm callers, data flow and runtime settings with source review.',
         'Never print secret values in reports; mask them before display or export.',
         'Check call integrity: a replaced method or a polluted prototype changes what a call does without changing the call site, so verify the object and the arguments, not just the method name.',
+        'Read Linux lines as execution context: who runs it, with which permissions, from which source, and what boundary it crosses (user, root, host, container).',
         'If a line cannot be explained honestly, mark it for manual review instead of guessing.'
     )
 }
@@ -2902,12 +2920,12 @@ function Invoke-CodeAudit {
             principles = @(Get-DeepReasoningPrinciples)
         }
     }
-    $exts = @('.js', '.jsx', '.ts', '.tsx', '.html', '.htm', '.hta', '.py', '.php', '.rb', '.java', '.cs', '.go', '.ps1', '.json', '.yml', '.yaml', '.xml', '.config', '.env', '.ini', '.md', '.txt', '.c', '.h', '.cpp', '.hpp', '.cc', '.cxx')
+    $exts = @('.js', '.jsx', '.ts', '.tsx', '.html', '.htm', '.hta', '.py', '.php', '.rb', '.java', '.cs', '.go', '.ps1', '.json', '.yml', '.yaml', '.xml', '.config', '.env', '.ini', '.md', '.txt', '.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.sh', '.bash', '.zsh', '.service', '.timer')
     $skip = '\\(node_modules|\.git|bin|obj|dist|build|vendor|runs|lab|state|audit|logs|\.venv|venv|__pycache__|\.next|coverage|\.cache)\\'
     $maxFiles = 1500
     $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue |
         Where-Object {
-            $exts -contains $_.Extension.ToLower() -and
+            ($exts -contains $_.Extension.ToLower() -or $_.Name -match '(?i)^(dockerfile|containerfile)$') -and
             $_.FullName -notmatch $skip -and
             $_.Length -lt 1048576 -and
             $_.FullName -ne $PSCommandPath
@@ -2927,6 +2945,7 @@ function Invoke-CodeAudit {
     $claimMismatchCount = 0
     $deepHighRiskCount = 0
     $callIntegrityIds = @('NT-CODE-029', 'NT-CODE-030', 'NT-CODE-031')
+    $linuxIds = @('NT-CODE-032', 'NT-CODE-033', 'NT-CODE-034', 'NT-CODE-035', 'NT-CODE-036', 'NT-CODE-037', 'NT-CODE-038', 'NT-CODE-039', 'NT-CODE-040')
 
     Write-Audit 'codeaudit' ('Static code review ({0} file(s))' -f $files.Count) @{ path = $root }
     Write-Evt 'log' 'ok' ('Code audit start - ' + $root + ' (' + [string]$files.Count + ' file(s))')
@@ -2941,9 +2960,12 @@ function Invoke-CodeAudit {
             '.cs' { $lang = 'csharp' } '.go' { $lang = 'go' } '.ps1' { $lang = 'powershell' }
             '.json' { $lang = 'json' } '.yml' { $lang = 'yaml' } '.yaml' { $lang = 'yaml' } '.xml' { $lang = 'xml' }
             '.config' { $lang = 'config' } '.env' { $lang = 'env' } '.ini' { $lang = 'ini' } '.md' { $lang = 'markdown' } '.txt' { $lang = 'text' }
+            '.sh' { $lang = 'shell' } '.bash' { $lang = 'shell' } '.zsh' { $lang = 'shell' }
+            '.service' { $lang = 'systemd' } '.timer' { $lang = 'systemd' }
             '.c' { $lang = 'c' } '.h' { $lang = 'c' }
             '.cpp' { $lang = 'cpp' } '.hpp' { $lang = 'cpp' } '.cc' { $lang = 'cpp' } '.cxx' { $lang = 'cpp' }
         }
+        if ($f.Name -match '(?i)^(dockerfile|containerfile)$') { $lang = 'dockerfile' }
         if (-not $languages.ContainsKey($lang)) { $languages[$lang] = 0 }
         $languages[$lang]++
 
@@ -3049,6 +3071,8 @@ function Invoke-CodeAudit {
     foreach ($x in $findings) { if ($bySev.ContainsKey($x.sev)) { $bySev[$x.sev]++ } }
     $callIntegrityCount = 0
     foreach ($x in $findings) { if ($callIntegrityIds -contains [string]$x.id) { $callIntegrityCount++ } }
+    $linuxCount = 0
+    foreach ($x in $findings) { if ($linuxIds -contains [string]$x.id) { $linuxCount++ } }
     $langRows = @()
     foreach ($k in $languages.Keys) { $langRows += @{ name = $k; count = $languages[$k] } }
 
@@ -3079,6 +3103,8 @@ function Invoke-CodeAudit {
         deepHighRisk = $deepHighRiskCount
         callIntegrityFindings = $callIntegrityCount
         callIntegrityRules = @($callIntegrityIds)
+        linuxFindings = $linuxCount
+        linuxRules = @($linuxIds)
         fileListLimited = $fileListLimited
         policy = 'Static, read-only review of local files. No source is executed, no dependency is installed, and no secret value is printed in full.'
     }
@@ -3098,6 +3124,7 @@ function Invoke-CodeAudit {
         findings = $findings.Count; high = $bySev.high; med = $bySev.med; low = $bySev.low; info = $bySev.info
         deep = $deep; reviewLines = $reviewRows.Count; claimMismatches = $claimMismatchCount; deepHighRisk = $deepHighRiskCount
         callIntegrityFindings = $callIntegrityCount; callIntegrityRules = @($callIntegrityIds)
+        linuxFindings = $linuxCount; linuxRules = @($linuxIds)
         fileListLimited = $fileListLimited
     }
 }

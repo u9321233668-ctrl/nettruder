@@ -514,8 +514,9 @@ engine actions are `status`, `probe`, `rules`, `scan`, `watch`, `block`,
   navigable when they fit. Fixture smoke: 2 files, 21 rows, 2 findings, 1
   possible claim mismatch, 1 high-risk row, secret masked. With Deep Review off
   the same fixture produced the same two findings and 0 review rows. The rule
-  set is now 38 rules; the 1.1.0 snapshot smoke of 15 files / 167 findings is a
-  historical baseline because the repository has grown since.
+  set is now 47 rules (31 general/call-integrity, 9 Linux, 7 kernel review); the
+  1.1.0 snapshot smoke of 15 files / 167 findings is a historical baseline
+  because the repository has grown since.
 - Call-integrity rules `NT-CODE-029` (method or object replacement),
   `NT-CODE-030` (prototype tampering/pollution) and `NT-CODE-031` (delayed
   string code execution) extend the same static path. A one-file fixture with a
@@ -524,6 +525,15 @@ engine actions are `status`, `probe`, `rules`, `scan`, `watch`, `block`,
   rows and `callIntegrityFindings:4`. Deep Review labels those lines as
   high-risk roles and adds a call-integrity principle. These are text leads, not
   proof of runtime tampering.
+- Linux rules `NT-CODE-032`..`040` extend Code Audit to shell scripts, systemd
+  units, Dockerfiles and similar text. They flag download-to-shell pipes,
+  world-writable modes, disabled SSH host checks, weakened container isolation,
+  eval on external input, passwordless sudo, unpinned base images, root
+  starters and credential-path permission changes. A four-file fixture produced
+  8 findings, 14 review rows and `linuxFindings:8`; with Deep Review off the
+  same 8 findings appeared with 0 review rows. A repo smoke of 93 files reported
+  `linuxFindings:0` after the eval and container patterns were narrowed. The
+  rules describe execution context, not intent.
 - **investigate** is a read-only socket/DNS/listener review. Smoke: 26 peers,
   2 findings.
 - **triage** normalises exported JSON/NDJSON alerts into a local board.
@@ -615,6 +625,11 @@ bypass, obfuscation or evasion is attempted. The lab exports
   the in-memory demo intercepts and rewrites a command without starting a
   process or writing a file; and that the Code Audit panel shows the persistent
   call-integrity note and the guide names the power and danger sections.
+- The Linux fixture produced 8 findings, 14 Deep Review rows and
+  `linuxFindings:8`, with shell/systemd/Dockerfile languages recognised; the
+  same fixture with Deep Review off produced 8 findings and 0 review rows. The
+  repo smoke reported `linuxFindings:0`, and the guard harness still passed
+  33/33 after the guide and rule additions.
 - A 121-file Deep Review fixture emitted 120 `codefile` rows with the
   review-heavy file retained and `fileListLimited:true`, confirming the
   findings-plus-review ordering at the cap.
@@ -657,6 +672,30 @@ running in the HTA could rewrite the wrapper or forge the log, so the guard does
 not claim to stop a hostile in-process script. It also does not bypass the host:
 when Windows refused the launch with `0x800704E1`, the refusal was recorded
 rather than retried or worked around.
+
+### 12.10 Linux execution context - static leads, not intent
+
+NetTruder reads Linux/Unix source as text inside **04 - CODE AUDIT**. No shell
+command, container or file-mode change is performed. The teaching model is:
+files and processes share a namespace (`/proc/PID`), permission bits are the
+local boundary, a starter account (login, systemd unit, timer or cron) decides
+the inherited privilege, and a container is namespaces plus cgroups rather than
+a strong boundary on its own.
+
+Nine rules turn that model into review questions. `NT-CODE-032` asks where a
+piped script came from, `033` asks who can write a file, `034` asks whether host
+identity is verified, `035` asks which isolation boundary was removed, `036`
+asks whether external input became code, `037` asks what privilege is granted
+without re-authentication, `038` asks whether a base image is pinned, `039` asks
+why a starter is root, and `040` asks who can read a credential path. Deep Review
+maps matching lines to execution-context roles. The **LINUX GUIDE** button
+explains the model and adds a programming-basics note (parse, call stack, scope,
+types, errors, modules, concurrency, data flow), all without running anything.
+
+A lead is not a verdict: a bootstrap pipe can be intentional, a privileged
+container can be a lab, and a root timer can be a system service. The review
+question is always the same: where did the code come from, who runs it, and
+what boundary does it cross.
 
 ---
 

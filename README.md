@@ -315,8 +315,12 @@ secret.
   look for in-process interception: `NT-CODE-029` replaces a method or object in
   a trusted slot (monkey-patching), `NT-CODE-030` writes to `__proto__` or a
   shared prototype (tampering/pollution), and `NT-CODE-031` passes a string to a
-  timer (delayed code execution). They are static leads: the call site alone
-  cannot prove that a call was tampered with at runtime.
+  timer (delayed code execution). Nine Linux/Unix rules (`NT-CODE-032`..`040`)
+  flag shell download pipes, world-writable modes, disabled SSH host checks,
+  weakened container isolation, eval on external input, passwordless sudo,
+  unpinned base images, root services/timers and credential-path permission
+  changes. They are static leads: the call site alone cannot prove intent or
+  runtime compromise.
 - **DEEP REVIEW** is an optional, deterministic read-only layer. Turn it on with
   **DEEP REVIEW ON** or type a program description. It reads the description
   from the supplied text first, then from `README.md`, `README.txt`,
@@ -361,6 +365,11 @@ secret.
   differ, which layer refused each failure, and the honest limit. Its demo runs
   entirely in memory with a plain JavaScript object; it starts no process and
   writes no file.
+- **LINUX GUIDE** teaches the execution-context model behind rules 032-040: who
+  starts a line, which permission bits and account it inherits, and which
+  boundary it crosses (user, root, host, container). It also includes a short
+  programming-basics note (parse, call stack, scope, types, errors, modules,
+  concurrency, data flow) to help read the source lines. No command is run.
 - The toolbar filters by severity or text, sorts by severity/file/rule/line,
   exports a text report and opens the selected file in an external editor.
   The editor handoff never writes from NetTruder itself.
@@ -383,9 +392,9 @@ secret.
   and INSERT FIX TEMPLATE are available in the raw editor. No fix is applied
   automatically. Raw content for an edit session is carried in that run's event
   file under `%LOCALAPPDATA%\NetTruder\runs\`, so treat that run as sensitive.
-- Rule set: 38 static rules. The 1.1.0 snapshot smoke was 15 files, 167
-  findings; the tree has grown since, so treat that as a historical baseline,
-  not a current size. Deep Review fixture re-run: 2 files, 21 review rows, 2
+- Rule set: 47 static rules (31 general/call-integrity, 9 Linux, 7 kernel review). The 1.1.0
+  snapshot smoke was 15 files, 167 findings; the tree has grown since, so treat
+  that as a historical baseline, not a current size. Deep Review fixture re-run: 2 files, 21 review rows, 2
   findings (1 high secret, 1 low HTTP), 1 possible claim mismatch, 1 high-risk
   row, secret masked and `callIntegrityFindings:0`. Deep Review off produced the
   same two findings and 0 review rows, with no `codedeepmeta` or `codeline`.
@@ -951,10 +960,12 @@ Run on the test host after the rename and the new modules landed:
 |---|---|
 | Status | `migrated:41`, `adminGroup:true`, `tokenElevated:false` |
 | Code audit (1.1.0 snapshot) | 15 files, 167 findings, 28 rules |
-| Code audit (current rule set) | 38 rules; repo tree now larger than the snapshot, so the 167 figure is historical |
+| Code audit (current rule set) | 47 rules; repo tree now larger than the snapshot, so the 167 figure is historical |
 | Deep Review fixture (re-run) | 2 files, 21 review rows, 2 findings, 1 claim mismatch, 1 high-risk row, secret masked, `callIntegrityFindings:0` |
 | Deep Review off | same two findings, 0 review rows, no `codedeepmeta`/`codeline` events |
 | Call-integrity static fixture | 1 file, 4 findings, 3 high-risk rows, `callIntegrityFindings:4`, rules 029/030/031 |
+| Linux static fixture | 4 files (shell, systemd unit, Dockerfile, sudoers text), 8 findings, 14 review rows, `linuxFindings:8`; Deep Review off produced the same 8 findings and 0 review rows |
+| Linux false-positive check | repo smoke (93 files) reports `linuxFindings:0` after narrowing the eval and container patterns |
 | Call-integrity runtime guard | mshta harness 33/33: verified launch forwarded, wrong shim/path/action/runId/missing file blocked, known editor/explorer/elevated shapes allowed, unknown warned, real shell not exposed, blocked call not retried, in-memory demo starts nothing, in-panel note and named power/danger sections present |
 | Deep Review UI runtime | mshta harnesses 16/16 and 11/11: auto-enable, off flags, event ingestion, line guide, deep jump, guide modal, review-only export |
 | Deep Review cross-boundary | HTA-written request, engine `-RequestFile`, HTA ingestion | 23/23 checks: request flags, 2 files, 21 rows, line guide, mismatch, secret masking, report, off path |

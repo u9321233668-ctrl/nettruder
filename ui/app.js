@@ -3522,6 +3522,10 @@ function renderCode() {
       out.push('<span class="rsum bad"><b>CLAIM?</b>' + (m.claimMismatches || 0) + '</span>');
       out.push('<span class="rsum' + (m.callIntegrityFindings ? ' bad' : ' dim') + '"><b>CALL INTEGRITY</b>'
         + (m.callIntegrityFindings || 0) + '</span>');
+      if (m.linuxFindings !== undefined) {
+        out.push('<span class="rsum' + (m.linuxFindings ? ' warn' : ' dim') + '"><b>LINUX</b>'
+          + (m.linuxFindings || 0) + '</span>');
+      }
     }
     if (S.shellGuard && S.shellGuard.installed) {
       out.push('<span class="rsum' + (S.shellGuard.blocked ? ' bad' : ' dim') + '"><b>SHELL GUARD</b>'
@@ -3643,6 +3647,11 @@ function exportCodeReport() {
   h.push('Call-integrity findings: ' + (m.callIntegrityFindings || 0)
     + ' (rules ' + ((m.callIntegrityRules && m.callIntegrityRules.length)
       ? m.callIntegrityRules.join(', ') : 'NT-CODE-029, NT-CODE-030, NT-CODE-031') + ')');
+  if (m.linuxFindings !== undefined) {
+    h.push('Linux findings: ' + (m.linuxFindings || 0)
+      + ' (rules ' + ((m.linuxRules && m.linuxRules.length)
+        ? m.linuxRules.join(', ') : 'NT-CODE-032..040') + ')');
+  }
   h.push('Policy: ' + (m.policy || 'Static review only.'));
   var principles = asTextList(S.code.deepMeta && S.code.deepMeta.principles);
   if (principles.length) {
@@ -4207,7 +4216,9 @@ function showDeepGuide() {
     'also switches Deep Review on.',
     '',
     'For how a trusted call can be intercepted, and why that is powerful and',
-    'dangerous, open CALL INTEGRITY on the Code Audit toolbar.'
+    'dangerous, open CALL INTEGRITY on the Code Audit toolbar.',
+    'For shell, service and container files, LINUX GUIDE explains who runs a line',
+    'and which boundary it crosses.'
   ];
   if (m.description || S.code.description) {
     detail.push('', 'Description: ' + clipText(m.description || S.code.description, 500));
@@ -4383,6 +4394,77 @@ function showCallGuide() {
     ],
     copyText: detail.join('\r\n'),
     note: 'No reviewed source was executed. The demo used a plain in-memory object, not WScript.Shell, and started no process.'
+  });
+}
+
+/* Stage 1 of the systems track. It teaches the Linux execution model and the
+   nine static leads. No shell command is run and no file is opened by this guide. */
+function showLinuxGuide() {
+  var m = S.code.meta || {};
+  var detail = [
+    'LINUX REVIEW is still Code Audit: every line below was read as text, never',
+    'executed. These rules are leads about execution context, not verdicts.',
+    '',
+    'THE MODEL IN FOUR IDEAS',
+    '1. Files and processes share a namespace. /proc/PID exposes a process as',
+    '   files, so "everything is a file" is a permission question, not a slogan.',
+    '2. Permissions are three rwx bitsets: owner, group, other. On a directory,',
+    '   x means traverse. setuid runs a program as the file owner, and root',
+    '   bypasses most discretionary checks. Capabilities split root into pieces.',
+    '3. Something starts your code: a login shell, a systemd unit, a timer or',
+    '   cron. The starter account is the privilege the code inherits.',
+    '4. A container is namespaces (isolated views) plus cgroups (limits). It is',
+    '   not a strong boundary by itself, especially with host namespaces or a',
+    '   host root mount.',
+    '',
+    'THE NINE STATIC LEADS (NT-CODE-032 .. 040)',
+    '032 Download piped into a shell: the executed text is not in the file. A',
+    '    signature or pinned digest is the missing control, not the pipe itself.',
+    '033 World-writable mode: any local user can change the file later.',
+    '034 SSH host identity check disabled: you may be talking to a different host.',
+    '035 Container isolation weakened: privileged, host namespace or host mount.',
+    '036 External input reaches eval: arguments or environment become code.',
+    '037 Passwordless privilege grant: no re-authentication crosses the boundary.',
+    '038 Unpinned base image: a moving tag changes the build without a commit.',
+    '039 Root service or timer: the starter account has more rights than needed.',
+    '040 Credential path ownership/mode change: a private key becomes readable.',
+    '',
+    'WHAT EACH LEAD CANNOT PROVE',
+    'A download pipe may be a controlled bootstrap. A privileged container may be',
+    'an intentional lab. A root timer may be a system service. The rule names a',
+    'question to answer: where did the code come from, who runs it, and what',
+    'boundary does it cross. Read the neighbouring lines before judging.',
+    '',
+    'PROGRAMMING BASICS THAT MAKE THESE LINES READABLE',
+    'Source text is parsed into tokens and a tree, then executed statement by',
+    'statement. Each active call sits on a call stack; each function has a scope',
+    'for names; values have types that decide which operations are legal. Errors',
+    'either propagate up that stack or get caught and changed. Modules and',
+    'imports load other code into the same process. Concurrency means more than',
+    'one stack making progress, so shared state needs rules. Data flow asks where',
+    'a value came from and who can change it before it is used. That last question',
+    'is what all nine rules are really asking.'
+  ];
+  detail.push('');
+  detail.push('This run: ' + (m.linuxFindings || 0) + ' Linux finding(s)'
+    + ' / ' + (m.files || 0) + ' file(s) scanned.'
+    + ' Deep Review labels matching lines with an execution-context role.');
+
+  pushConsole('dim', 'Linux guide opened. No shell command was run.', 'code');
+  showModal({
+    title: 'LINUX GUIDE',
+    kicker: 'STATIC LEADS / EXECUTION CONTEXT / NOT RUNTIME VERIFIED',
+    sev: 'ok',
+    detail: detail.join('\r\n'),
+    fix: [
+      'Ask who runs the line, from where, with which permissions, and what boundary it crosses.',
+      'Download to a fixed path and verify a signature or digest before execution.',
+      'Use least privilege: narrow modes, dedicated accounts, pinned images, no host namespaces by default.',
+      'A rule is a lead. Read the caller, the data source and the runtime configuration before calling it a finding.',
+      'Nothing in this guide executes a command, opens a shell or changes a permission.'
+    ],
+    copyText: detail.join('\r\n'),
+    note: 'All nine rules are text patterns. They do not run shell scripts, open containers or change file modes.'
   });
 }
 
@@ -6511,6 +6593,7 @@ function wire() {
   bind('btnDeepGuide', 'onclick', showDeepGuide);
   bind('btnCallGuide', 'onclick', showCallGuide);
   bind('btnCallNoteGuide', 'onclick', showCallGuide);
+  bind('btnLinuxGuide', 'onclick', showLinuxGuide);
   bind('btnHevdAudit', 'onclick', runHevdCodeAudit);
   bind('btnHevdGuide', 'onclick', showHevdGuide);
   bind('btnHevdReview', 'onclick', showHevdReview);

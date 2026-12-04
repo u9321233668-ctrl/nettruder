@@ -293,6 +293,16 @@ the three refusing layers (JavaScript, the COM object and Windows), and an
 in-memory demo with a plain object. The demo starts no process and writes no
 file.
 
+**Linux execution context** is the next read-only layer in the same module.
+Rules `NT-CODE-032`..`040` scan shell scripts, systemd units, Dockerfiles and
+similar text for download-to-shell pipes, world-writable modes, disabled SSH
+host checks, weakened container isolation, eval on external input, passwordless
+sudo, unpinned base images, root starters and credential-path permission
+changes. Deep Review gives those lines execution-context roles. The **LINUX
+GUIDE** button explains the model and a short programming-basics note (parse,
+call stack, scope, types, errors, modules, concurrency, data flow). No command
+is run, no container is opened, and no file mode is changed.
+
 `WRITE MODE OFF` is the default and resets on every audit and restart. Turning
 it on requires confirmation; fetching raw source requires another confirmation;
 SAVE requires a third. Saves pass a path guard, preserve encoding and line
