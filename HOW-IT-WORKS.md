@@ -299,9 +299,15 @@ similar text for download-to-shell pipes, world-writable modes, disabled SSH
 host checks, weakened container isolation, eval on external input, passwordless
 sudo, unpinned base images, root starters and credential-path permission
 changes. Deep Review gives those lines execution-context roles. The **LINUX
-GUIDE** button explains the model and a short programming-basics note (parse,
-call stack, scope, types, errors, modules, concurrency, data flow). No command
-is run, no container is opened, and no file mode is changed.
+GUIDE** button explains the model. No command is run, no container is opened, and
+no file mode is changed.
+
+**PROGRAMMING BASICS** is a separate Code Audit guide for reading unfamiliar
+source. It walks through parse, call stack, scope, types, errors, modules,
+concurrency and data flow, then maps each one to the reviewer's central question:
+which value reached which sink, and what control sat on the path. It is a reading
+method, not a language course. It executes, compiles, installs and connects to
+nothing, and it states that a static review cannot prove a program safe.
 
 `WRITE MODE OFF` is the default and resets on every audit and restart. Turning
 it on requires confirmation; fetching raw source requires another confirmation;

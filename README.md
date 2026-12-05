@@ -367,9 +367,12 @@ secret.
   writes no file.
 - **LINUX GUIDE** teaches the execution-context model behind rules 032-040: who
   starts a line, which permission bits and account it inherits, and which
-  boundary it crosses (user, root, host, container). It also includes a short
-  programming-basics note (parse, call stack, scope, types, errors, modules,
-  concurrency, data flow) to help read the source lines. No command is run.
+  boundary it crosses (user, root, host, container). No command is run.
+- **PROGRAMMING BASICS** is a standalone Code Audit guide for reading code you did
+  not write. It covers parse, call stack, scope, types, errors, modules,
+  concurrency and data flow, then maps each one to a review question: which value
+  reached which sink, and what control sat on the path. It is a reading method,
+  not a language course; it executes nothing and cannot prove a program safe.
 - The toolbar filters by severity or text, sorts by severity/file/rule/line,
   exports a text report and opens the selected file in an external editor.
   The editor handoff never writes from NetTruder itself.
@@ -1015,6 +1018,7 @@ Run on the test host after the rename and the new modules landed:
 | Linux false-positive check | repo smoke (93 files) reports `linuxFindings:0` after narrowing the eval and container patterns |
 | Identity inventory | 154 rows on the test host (80 services, 60 tasks, 13 Run-key values, 1 WMI filter), `phase:identity`; no service, task, registry or WMI value changed |
 | Evidence cards | mshta harness 28/28: four labels render, HTML is escaped, egress/inbound/listen/UDP flows each get the right limit, alert card states no-payload/false-positive/armed-window limits, both detail modals include the card, CSS classes present |
+| Programming Basics guide | mshta harness 23/23: toolbar button and binding present, all eight topics render, the guide maps to Code Audit and states the static-review limit, copy and steps present, no shell/process token in the function |
 | Call-integrity runtime guard | mshta harness 33/33: verified launch forwarded, wrong shim/path/action/runId/missing file blocked, known editor/explorer/elevated shapes allowed, unknown warned, real shell not exposed, blocked call not retried, in-memory demo starts nothing, in-panel note and named power/danger sections present |
 | Deep Review UI runtime | mshta harnesses 16/16 and 11/11: auto-enable, off flags, event ingestion, line guide, deep jump, guide modal, review-only export |
 | Deep Review cross-boundary | HTA-written request, engine `-RequestFile`, HTA ingestion | 23/23 checks: request flags, 2 files, 21 rows, line guide, mismatch, secret masking, report, off path |

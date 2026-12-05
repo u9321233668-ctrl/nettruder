@@ -4515,6 +4515,97 @@ function showLinuxGuide() {
   });
 }
 
+function showProgGuide() {
+  var detail = [
+    'This guide is a reading method, not a language lesson. It names the eight',
+    'questions a static reviewer asks before trusting a line. Every Code Audit',
+    'rule is one of those questions applied to text. Nothing here executes,',
+    'compiles, installs or connects to anything.',
+    '',
+    '1. PARSE',
+    'Source text is first split into tokens and parsed into a tree. If the text',
+    'does not parse, no logic runs. A parse error is usually a missing bracket,',
+    'quote or terminator: read the reported line and the line above it. A file',
+    'that parses is still not necessarily correct.',
+    '',
+    '2. CALL STACK',
+    'When a function runs it gets a frame holding its arguments, locals and return',
+    'point. If a() calls b(), which calls c(), then c is on top, b below it, a at',
+    'the bottom. A stack trace is that list. Deep or unbounded recursion can',
+    'overflow the stack. An error climbs the frames until something catches it.',
+    '',
+    '3. SCOPE',
+    'A name resolves to the nearest enclosing scope: parameters, then locals, then',
+    'outer functions, then module or global. A closure lets an inner function keep',
+    'using an outer variable after the outer call returns. Two functions can hold',
+    'the same object, so a write in one changes what the other reads.',
+    '',
+    '4. TYPES',
+    'A type says which values and operations are legal. Dynamic languages check at',
+    'runtime, so x.y fails only if it is reached, and "a" + missing may quietly',
+    'produce "aundefined" instead of an error. Coercion hides bad data. Static',
+    'types remove many bug classes before the program runs, but they do not prove',
+    'intent or safety.',
+    '',
+    '5. ERRORS',
+    'An error is a thrown object or a returned value. Look at three things: what',
+    'can fail, what catches it, and what the catch does. A broad catch that',
+    'swallows the error and continues turns a failure into silent wrong behavior.',
+    'A failure path that reports success is worse than a crash.',
+    '',
+    '6. MODULES',
+    'A module has a boundary: exports on one side, imports on the other. Trust',
+    'changes at that boundary. Check what the module receives, what it validates,',
+    'and what it exposes. A name that looks internal can still be reachable, and a',
+    'transitive dependency runs with your process privileges.',
+    '',
+    '7. CONCURRENCY',
+    'Concurrency means more than one task can make progress between your read and',
+    'your write. Threads need locks. Async code shares one thread but interleaves',
+    'at await points. The usual bugs are races (timing changes the result),',
+    'deadlocks (two tasks wait on each other), and stale state (you read, it',
+    'changes, then you write).',
+    '',
+    '8. DATA FLOW',
+    'This is the question behind most security bugs: where did this value come',
+    'from, and who could change it before it is used? Trace it from a source (user',
+    'input, file, network, environment, config) through parsing and validation to',
+    'a sink (shell, SQL, file path, eval, deserialization). A sanitizer only counts',
+    'if it sits on that exact path and cannot be skipped.',
+    '',
+    'HOW THIS MAPS TO CODE AUDIT',
+    'A finding claims that a source reached a sink without a control in between.',
+    'The rule names the shape; the reviewer traces the flow. A match is a lead, not',
+    'proof: the source may be trusted, the control may live in a helper, or the sink',
+    'may be unreachable. Deep Review adds line-level roles. Linux rules ask who runs',
+    'the line and which boundary it crosses. Call integrity asks which object sits',
+    'in the call slot. All of them are data-flow questions.',
+    '',
+    'WHAT A STATIC REVIEW CANNOT DO',
+    'It cannot prove a program safe, cannot see runtime configuration, and cannot',
+    'know intent. It sees the text you pointed it at, not the whole system. Treat',
+    'every result as an open question with an owner, not a verdict.'
+  ];
+
+  pushConsole('dim', 'Programming Basics guide opened. No source was executed.', 'code');
+  showModal({
+    title: 'PROGRAMMING BASICS',
+    kicker: 'PARSE / CALL STACK / SCOPE / TYPES / ERRORS / MODULES / CONCURRENCY / DATA FLOW',
+    sev: 'ok',
+    detail: detail.join('\r\n'),
+    fix: [
+      'Read the failing line and the line above it before changing anything.',
+      'Sketch the path: entry point, helpers, then the sink that acts on the value.',
+      'List every input that can reach the sink: user, file, network, environment, config.',
+      'Find the validation and ask whether it is on the same path, unskippable and complete.',
+      'Separate what you measured from what you inferred, and name what you did not verify.',
+      'Do not run untrusted source to test a hypothesis; use a safe copy and a harness you control.'
+    ],
+    copyText: detail.join('\r\n'),
+    note: 'This is a reading method for static review. It does not execute, compile, install or connect to anything, and it cannot prove a program safe.'
+  });
+}
+
 function renderCodeDetail() {
   var box = el('codeDetail');
   if (!box) { return; }
@@ -5901,7 +5992,7 @@ var VIEW_HINTS = {
   ids: 'IDS/IPS shows alerts and posture. The REMEDY card separates what an alert is, what it suggests, what it cannot prove and what to collect next. Control rows are clickable: they enable, harden or open native UI. NetTruder never turns a control off.',
   flow: 'The flow map is read-only. Boxes are processes and remote endpoints; lines are parent links and connections. Click a box for its command line.',
   web: 'Enter a loopback or private URL for a passive check. Public hosts need the explicit opt-in. The graph is inferred from the response.',
-  code: 'Point this at a source folder for a static review. Kernel source review and the static WinDbg guide are read-only; files are never run.',
+  code: 'Point this at a source folder for a static review. Kernel source review and the static WinDbg guide are read-only; files are never run. PROGRAMMING BASICS names the eight reading questions behind every rule.',
   threats: 'Review live peers, listeners and findings. Task Manager and the firewall console are one click away.',
   triage: 'Import an exported alert file to build a local board. Decisions stay local; upstream alerts are never changed.',
   av: 'Block events are defensive results. NetTruder records them with remediation and never re-runs a blocked action.',
@@ -6730,6 +6821,7 @@ function wire() {
   bind('btnCallGuide', 'onclick', showCallGuide);
   bind('btnCallNoteGuide', 'onclick', showCallGuide);
   bind('btnLinuxGuide', 'onclick', showLinuxGuide);
+  bind('btnProgGuide', 'onclick', showProgGuide);
   bind('btnHevdAudit', 'onclick', runHevdCodeAudit);
   bind('btnHevdGuide', 'onclick', showHevdGuide);
   bind('btnHevdReview', 'onclick', showHevdReview);

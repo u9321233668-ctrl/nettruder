@@ -643,6 +643,10 @@ bypass, obfuscation or evasion is attempted. The lab exports
   is escaped, egress/inbound/listen/UDP flows each carry the right limit, the
   alert card states the no-payload, false-positive and armed-window limits, both
   detail modals include the card, and the CSS classes are present.
+- The Programming Basics guide passed 23/23 in mshta: the toolbar button and
+  binding exist, all eight topics render, the guide maps to Code Audit and states
+  the static-review limit, steps and copy text are present, and the guide
+  function contains no shell or process token.
 - `ui\app.js` parses (JS parse OK), CSS braces balance and the code/UI sources
   are ASCII-only.
 - Validation artifacts are not shipped: the pre-rename backup and the temporary
@@ -769,6 +773,31 @@ measured, what it could mean, what it cannot show, and what to collect next.
 The card is generated from the row the operator is already looking at. It adds
 no new collection, no packet capture and no network lookup, and it does not
 change how a flow or alert is scored.
+
+### 12.13 Programming basics in Code Audit
+
+The programming track is not a separate module. It is a reading method attached
+to **04 - CODE AUDIT** through the **PROGRAMMING BASICS** button. The guide
+covers eight ideas and ties each one to a review question:
+
+1. **Parse** - text becomes a tree; a parse error stops execution before logic.
+2. **Call stack** - frames hold arguments, locals and return points; errors climb
+   the frames until caught.
+3. **Scope** - names resolve to the nearest enclosing scope; closures keep outer
+   variables alive and shared objects couple callers.
+4. **Types** - legal values and operations; dynamic coercion can turn missing data
+   into a plausible string instead of an error.
+5. **Errors** - what can fail, what catches it, and whether the catch hides it.
+6. **Modules** - an import/export boundary is a trust boundary, including
+   transitive dependencies.
+7. **Concurrency** - interleaving creates races, deadlocks and stale state.
+8. **Data flow** - trace a value from source to sink and ask whether the control
+   is on that exact path.
+
+The guide then states the mapping: a finding claims a source reached a sink
+without an intervening control, and a match is a lead, not proof. It also states
+the static-review limit: text review cannot see runtime configuration or prove
+intent. The guide executes, compiles, installs and connects to nothing.
 
 ---
 
