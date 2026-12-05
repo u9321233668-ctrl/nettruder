@@ -15,7 +15,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('status', 'probe', 'rules', 'scan', 'watch', 'block', 'unblock', 'release', 'expire', 'shell', 'processes', 'kill', 'research', 'webscan', 'codeaudit', 'coderead', 'codewrite', 'flow', 'investigate', 'netinv', 'triage', 'av', 'datacheck', 'datapurge', 'pslog', 'claimcheck')]
+    [ValidateSet('status', 'probe', 'rules', 'scan', 'watch', 'block', 'unblock', 'release', 'expire', 'shell', 'processes', 'kill', 'identity', 'research', 'webscan', 'codeaudit', 'coderead', 'codewrite', 'flow', 'investigate', 'netinv', 'triage', 'av', 'datacheck', 'datapurge', 'pslog', 'claimcheck')]
     [string]$Action = 'status',
 
     [string]$RequestFile = '',
@@ -96,7 +96,7 @@ if (-not [string]::IsNullOrWhiteSpace($RequestFile) -and (Test-Path -LiteralPath
         Remove-Item -LiteralPath $RequestFile -Force -ErrorAction SilentlyContinue
     } catch { }
 }
-$allowedActions = @('status', 'probe', 'rules', 'scan', 'watch', 'block', 'unblock', 'release', 'expire', 'shell', 'processes', 'kill', 'research', 'webscan', 'codeaudit', 'coderead', 'codewrite', 'flow', 'investigate', 'netinv', 'triage', 'av', 'datacheck', 'datapurge', 'pslog', 'claimcheck')
+$allowedActions = @('status', 'probe', 'rules', 'scan', 'watch', 'block', 'unblock', 'release', 'expire', 'shell', 'processes', 'kill', 'identity', 'research', 'webscan', 'codeaudit', 'coderead', 'codewrite', 'flow', 'investigate', 'netinv', 'triage', 'av', 'datacheck', 'datapurge', 'pslog', 'claimcheck')
 if ($allowedActions -notcontains $Action) { $Action = 'status' }
 
 $ErrorActionPreference = 'Continue'
@@ -2920,7 +2920,7 @@ function Invoke-CodeAudit {
             principles = @(Get-DeepReasoningPrinciples)
         }
     }
-    $exts = @('.js', '.jsx', '.ts', '.tsx', '.html', '.htm', '.hta', '.py', '.php', '.rb', '.java', '.cs', '.go', '.ps1', '.json', '.yml', '.yaml', '.xml', '.config', '.env', '.ini', '.md', '.txt', '.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.sh', '.bash', '.zsh', '.service', '.timer')
+    $exts = @('.js', '.jsx', '.ts', '.tsx', '.html', '.htm', '.hta', '.py', '.php', '.rb', '.java', '.cs', '.go', '.ps1', '.json', '.yml', '.yaml', '.xml', '.config', '.conf', '.env', '.ini', '.md', '.txt', '.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.sh', '.bash', '.zsh', '.service', '.timer')
     $skip = '\\(node_modules|\.git|bin|obj|dist|build|vendor|runs|lab|state|audit|logs|\.venv|venv|__pycache__|\.next|coverage|\.cache)\\'
     $maxFiles = 1500
     $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue |
@@ -2959,7 +2959,7 @@ function Invoke-CodeAudit {
             '.py' { $lang = 'python' } '.php' { $lang = 'php' } '.rb' { $lang = 'ruby' } '.java' { $lang = 'java' }
             '.cs' { $lang = 'csharp' } '.go' { $lang = 'go' } '.ps1' { $lang = 'powershell' }
             '.json' { $lang = 'json' } '.yml' { $lang = 'yaml' } '.yaml' { $lang = 'yaml' } '.xml' { $lang = 'xml' }
-            '.config' { $lang = 'config' } '.env' { $lang = 'env' } '.ini' { $lang = 'ini' } '.md' { $lang = 'markdown' } '.txt' { $lang = 'text' }
+            '.config' { $lang = 'config' } '.conf' { $lang = 'config' } '.env' { $lang = 'env' } '.ini' { $lang = 'ini' } '.md' { $lang = 'markdown' } '.txt' { $lang = 'text' }
             '.sh' { $lang = 'shell' } '.bash' { $lang = 'shell' } '.zsh' { $lang = 'shell' }
             '.service' { $lang = 'systemd' } '.timer' { $lang = 'systemd' }
             '.c' { $lang = 'c' } '.h' { $lang = 'c' }
@@ -5668,6 +5668,104 @@ Write-Evt 'boot' 'ok' ("NetTruder engine {0} online" -f $script:Version) @{
     dataRoot = $script:Root; migrated = [int]$script:DataMigrated
 }
 
+function Invoke-Identity {
+    $rows = New-Object System.Collections.ArrayList
+    $maxRows = 200
+    # Per-source budgets keep one large source (usually services) from hiding
+    # autostart entries. The total stays bounded at 200 rows.
+    $sourceCaps = @{ service = 80; task = 60; runkey = 30; 'wmi-filter' = 30 }
+    $sourceCounts = @{}
+    $base = @{
+        readOnly = $true
+        maxRows = $maxRows
+        sourceCaps = $sourceCaps
+        policy = 'Inventory only: presence is not malice. Match each row to an owner, a signed binary or script, a documented change, and a recent event before calling it suspicious.'
+    }
+    Write-Evt 'idmeta' 'info' '' $base
+
+    function Add-IdentityRow {
+        param([string]$Kind, [string]$Name, [string]$Account, [string]$Detail, [string]$Path, [string]$Source, [string]$Sev)
+        if ($rows.Count -ge $maxRows) { return }
+        $cap = 0
+        if ($sourceCaps.ContainsKey($Kind)) { $cap = [int]$sourceCaps[$Kind] }
+        if ($cap -gt 0) {
+            $used = 0
+            if ($sourceCounts.ContainsKey($Kind)) { $used = [int]$sourceCounts[$Kind] }
+            if ($used -ge $cap) { return }
+            $sourceCounts[$Kind] = $used + 1
+        }
+        [void]$rows.Add(@{
+            kind = $Kind; name = $Name; account = $Account; detail = $Detail
+            path = $Path; source = $Source; sev = $Sev
+        })
+    }
+
+    try {
+        $svcs = @(Get-CimInstance Win32_Service -ErrorAction Stop | Select-Object -First $maxRows)
+        foreach ($s in $svcs) {
+            Add-IdentityRow -Kind 'service' -Name ([string]$s.Name) -Account ([string]$s.StartName) `
+                -Detail ('StartMode=' + [string]$s.StartMode + '; State=' + [string]$s.State) `
+                -Path ([string]$s.PathName) -Source 'Win32_Service' -Sev 'info'
+        }
+    } catch {
+        Write-Evt 'log' 'warn' ('Service inventory unavailable: ' + $_.Exception.Message)
+    }
+
+    try {
+        $tasks = @(Get-ScheduledTask -ErrorAction Stop | Select-Object -First $maxRows)
+        foreach ($t in $tasks) {
+            $principal = ''
+            if ($t.Principal) { $principal = [string]$t.Principal.UserId + ' / ' + [string]$t.Principal.LogonType }
+            $act = ''
+            if ($t.Actions -and $t.Actions.Count -gt 0) { $act = [string]$t.Actions[0].Execute + ' ' + [string]$t.Actions[0].Arguments }
+            $trg = @()
+            foreach ($tr in @($t.Triggers)) { $trg += [string]$tr.CimClass.CimClassName }
+            Add-IdentityRow -Kind 'task' -Name ([string]$t.TaskName + ' (' + [string]$t.TaskPath + ')') -Account $principal `
+                -Detail ('Triggers=' + ($trg -join ',') + '; State=' + [string]$t.State) `
+                -Path $act -Source 'Get-ScheduledTask' -Sev 'info'
+        }
+    } catch {
+        Write-Evt 'log' 'warn' ('Scheduled task inventory unavailable: ' + $_.Exception.Message)
+    }
+
+    $runKeys = @(
+        @{ hive = 'HKLM'; path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' },
+        @{ hive = 'HKLM'; path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' },
+        @{ hive = 'HKCU'; path = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' },
+        @{ hive = 'HKCU'; path = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' }
+    )
+    foreach ($rk in $runKeys) {
+        try {
+            $props = Get-ItemProperty -LiteralPath $rk.path -ErrorAction Stop
+            foreach ($p in $props.PSObject.Properties) {
+                if ($p.Name -match '^PS') { continue }
+                Add-IdentityRow -Kind 'runkey' -Name ([string]$p.Name) -Account $rk.hive `
+                    -Detail 'Autostart registry value' -Path ([string]$p.Value) `
+                    -Source $rk.path -Sev 'info'
+            }
+        } catch {
+            Write-Evt 'log' 'dim' ('Run key not readable: ' + $rk.path)
+        }
+    }
+
+    try {
+        $filters = @(Get-CimInstance -Namespace root\subscription -ClassName __EventFilter -ErrorAction Stop)
+        foreach ($f in $filters) {
+            Add-IdentityRow -Kind 'wmi-filter' -Name ([string]$f.Name) -Account 'SYSTEM' `
+                -Detail ([string]$f.Query) -Path ([string]$f.EventNamespace) `
+                -Source 'root\subscription __EventFilter' -Sev 'med'
+        }
+    } catch {
+        Write-Evt 'log' 'dim' ('WMI subscription inventory unavailable: ' + $_.Exception.Message)
+    }
+
+    foreach ($r in $rows) { Write-Evt 'identity' 'info' '' $r }
+    $summary = ('Identity inventory - {0} row(s) - read-only inventory, not a detection' -f $rows.Count)
+    Write-Evt 'log' 'ok' $summary
+    Write-Audit 'identity' $summary @{ rows = $rows.Count }
+    Write-Evt 'done' 'ok' $summary @{ phase = 'identity'; rows = $rows.Count }
+}
+
 switch ($Action) {
     'status' { Show-Status }
     'rules' { Show-Rules }
@@ -5730,6 +5828,7 @@ switch ($Action) {
     'expire' { Invoke-Expire; Write-Evt 'done' 'ok' 'Expiry pass complete.' @{ phase = 'expire' } }
     'shell' { Invoke-Shell -Command $CmdLine -Dir $WorkDir -MaxSec $MaxSeconds }
     'processes' { Invoke-Processes }
+    'identity' { Invoke-Identity }
     'kill' { Invoke-Kill -ProcId $ProcId }
     'research' { Invoke-Research }
     'webscan' { Invoke-WebScan }

@@ -515,6 +515,7 @@
       <div class="view" id="view-posture">
         <div class="row actions">
           <button id="btnProbe" class="btn primary">RUN POSTURE PROBE</button>
+          <button id="btnIdentity" class="mini">IDENTITY INVENTORY</button>
           <button id="btnPostTaskMgr" class="mini">TASK MANAGER</button>
           <button id="btnPostFirewall" class="mini">FIREWALL</button>
           <span class="micro" id="postureState">STANDBY</span>
@@ -524,6 +525,9 @@
         <div class="card grow scroll pad">
           <div id="postureList"></div>
           <div class="empty" id="postureEmpty">NO DATA // RUN THE PROBE</div>
+          <div class="reviewhead" style="margin-top:10px;">IDENTITY / AUTOSTART INVENTORY (READ-ONLY, NOT A DETECTION)</div>
+          <div id="identityList"></div>
+          <div class="empty" id="identityEmpty">NO IDENTITY DATA // RUN IDENTITY INVENTORY</div>
         </div>
       </div>
 

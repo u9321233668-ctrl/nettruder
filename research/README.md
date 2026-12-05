@@ -18,7 +18,10 @@ Nothing here changes a security setting, and nothing here is an attack tool.
 **This is a detection lab, not a loader kit.**
 
 - Read-only inventory. The only writes are the JSON report, the Markdown report
-  and `markers.log` under `%LOCALAPPDATA%\NetTruder\lab`.
+  and `markers.log` under `%LOCALAPPDATA%\NetTruder\lab`. The console's separate
+  **11 - POSTURE > IDENTITY INVENTORY** is also read-only: it censuses services,
+  scheduled tasks, `Run`/`RunOnce` values and WMI event filters, changes nothing,
+  and does not prove who created an entry or whether it ran.
 - No payloads, no shellcode, no download cradle, no C2, no listener, no
   persistence, no credential access, no privilege escalation.
 - No obfuscation, no encoded arguments and no process injection in the probes.

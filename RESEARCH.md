@@ -58,6 +58,7 @@ local only.
 | Rule set load | `rules.json` | v2026.11.2, 16 listener rules, 9 remote-port rules, 19 egress rules |
 | Status | `-Action status` | host, IPv4 set, gateway 192.168.0.1, DNS 192.168.0.1, 0 monitors, 0 blocks |
 | Posture probe | `-Action probe` | 8 checks, complete in ~18 s |
+| Identity inventory | request file, `action:identity` | 154 rows: 80 services, 60 tasks, 13 Run-key values, 1 WMI filter; `phase:identity` |
 | Sweep | `127.0.0.1`, common, 400 ms | 1 host up, 2 ports (135/rpc, 445/smb) |
 | IDS arm/disarm | watch + stop file | pid file created, alert raised, clean stop, pid removed |
 | IPS without admin | `-Action block 8.8.8.8` | refused, 0 firewall rules created |
@@ -84,7 +85,7 @@ local only.
 | **Web - loopback** | `-Action webscan` | 9 findings, grade D, HTTP 200 |
 | **Web - refused target** | `-Action webscan` | 1 finding (`NT-WEB-000`), grade n/a |
 | **Claim check** | `-Action claimcheck` | 4 rows, 7 indicator matches, no lookups |
-| **Engine/UI event kinds** | extracted kind-set compare | 72 UI cases matched 72 engine kinds; 0 missing |
+| **Engine/UI event kinds** | extracted kind-set compare | 74 UI cases matched 74 engine kinds; 0 missing |
 
 Posture output on the test host:
 
@@ -492,9 +493,9 @@ deleted or moved, so a rollback stays possible. The smoke run reported
 The rail is 01-14: SWEEP, PROCESS FLOW, WEB RISK, CODE AUDIT, THREATS, TRIAGE,
 EXPOSURE, DATA, IDS/IPS, TERMINAL, POSTURE, PROCESSES, AUDIT, RESEARCH. The
 engine actions are `status`, `probe`, `rules`, `scan`, `watch`, `block`,
-`unblock`, `release`, `expire`, `shell`, `processes`, `kill`, `research`,
-`webscan`, `codeaudit`, `flow`, `investigate`, `triage`, `av`, `datacheck` and
-`datapurge`.
+`unblock`, `release`, `expire`, `shell`, `processes`, `kill`, `identity`,
+`research`, `webscan`, `codeaudit`, `flow`, `investigate`, `triage`, `av`,
+`datacheck`, `datapurge`, `pslog` and `claimcheck`.
 
 - **flow** builds a read-only process tree/data-flow graph in an n8n-style
   layout. Smoke: 512 events, 260 nodes, 242 edges, 5 findings.
@@ -530,10 +531,15 @@ engine actions are `status`, `probe`, `rules`, `scan`, `watch`, `block`,
   world-writable modes, disabled SSH host checks, weakened container isolation,
   eval on external input, passwordless sudo, unpinned base images, root
   starters and credential-path permission changes. A four-file fixture produced
-  8 findings, 14 review rows and `linuxFindings:8`; with Deep Review off the
-  same 8 findings appeared with 0 review rows. A repo smoke of 93 files reported
+  9 findings, 15 review rows and `linuxFindings:9`; with Deep Review off the
+  same 9 findings appeared with 0 review rows. A repo smoke of 93 files reported
   `linuxFindings:0` after the eval and container patterns were narrowed. The
   rules describe execution context, not intent.
+- The identity inventory produced 154 rows on the test host and finished with
+  `phase:identity`: 80 services, 60 scheduled tasks, 13 Run/RunOnce values and 1
+  WMI event filter. It wrote the summary to the audit log and changed no service,
+  task, registry value or WMI subscription. The engine action was checked
+  through the same `-RequestFile` path the console uses.
 - **investigate** is a read-only socket/DNS/listener review. Smoke: 26 peers,
   2 findings.
 - **triage** normalises exported JSON/NDJSON alerts into a local board.
@@ -602,7 +608,7 @@ bypass, obfuscation or evasion is attempted. The lab exports
 
 ### 12.8 Validation
 
-- Engine and UI event kinds: 72 UI cases matched 72 engine kinds; 0 missing.
+- Engine and UI event kinds: 74 UI cases matched 74 engine kinds; 0 missing.
 - Deep Review UI ran in the real mshta HTA with a 16/16 state harness: description
   auto-enable, Deep Review off flags, review-only file list, line guide, deep
   line jump, DEEP GUIDE modal and review-only report export.
@@ -625,11 +631,11 @@ bypass, obfuscation or evasion is attempted. The lab exports
   the in-memory demo intercepts and rewrites a command without starting a
   process or writing a file; and that the Code Audit panel shows the persistent
   call-integrity note and the guide names the power and danger sections.
-- The Linux fixture produced 8 findings, 14 Deep Review rows and
-  `linuxFindings:8`, with shell/systemd/Dockerfile languages recognised; the
-  same fixture with Deep Review off produced 8 findings and 0 review rows. The
-  repo smoke reported `linuxFindings:0`, and the guard harness still passed
-  33/33 after the guide and rule additions.
+- The Linux fixture produced 9 findings, 15 Deep Review rows and
+  `linuxFindings:9`, with shell, systemd, Dockerfile and config languages
+  recognised; the same fixture with Deep Review off produced 9 findings and 0
+  review rows. The repo smoke reported `linuxFindings:0`, and the guard harness
+  still passed 33/33 after the guide and rule additions.
 - A 121-file Deep Review fixture emitted 120 `codefile` rows with the
   review-heavy file retained and `fileListLimited:true`, confirming the
   findings-plus-review ordering at the cap.
@@ -696,6 +702,41 @@ A lead is not a verdict: a bootstrap pipe can be intentional, a privileged
 container can be a lab, and a root timer can be a system service. The review
 question is always the same: where did the code come from, who runs it, and
 what boundary does it cross.
+
+### 12.11 Identity and autostart inventory - a census, not a detection
+
+**11 - POSTURE** gained an **IDENTITY INVENTORY** button and engine action
+`identity`. The Windows identity model behind it: a token carries a user, group
+memberships, integrity level and privileges; a service or task names the account
+it starts under; an autostart entry decides what starts at logon or boot; and a
+WMI event filter selects events while a separate consumer binding decides what
+runs. The account matters because the started code inherits that account's
+rights. Reading only the filter is an incomplete view of a WMI subscription.
+
+The inventory reads four sources:
+
+1. `Win32_Service` for service name, start account, start mode, state and binary
+   path.
+2. `Get-ScheduledTask` for task name/path, principal and logon type, triggers,
+   state and first action.
+3. `HKLM` and `HKCU` `Run`/`RunOnce` values for autostart commands.
+4. `root\subscription` `__EventFilter` for WMI event filters. Consumers and
+   bindings are not read, so this is only one half of a subscription.
+
+Rows are capped at 200 total, with per-source budgets (80 services, 60 tasks, 30
+Run-key values, 30 WMI filters) so a large service list cannot hide autostarts.
+An unreadable source logs a warning and the pass continues. The summary is written
+to the audit log. No service is started or stopped, no task is changed or run, no
+registry value is written and no WMI subscription is altered.
+
+The honest boundary is the same as the rest of POSTURE: presence is not malice.
+The rows do not show who created an entry, whether the binary is signed, whether
+the task XML was changed recently, or whether the action ever ran. The WMI pass
+reads event filters, not consumers or bindings, so it cannot show that a
+subscription acts at all. A filter is marked `med` as a review prompt, not as
+proof of persistence. Pair a row with an owner, a reviewed binary or script, a
+change record and a recent event. The test host produced 154 rows: 80 services,
+60 tasks, 13 Run-key values and 1 WMI filter, ending with `phase:identity`.
 
 ---
 

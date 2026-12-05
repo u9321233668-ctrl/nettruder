@@ -30,6 +30,7 @@ var S = {
   modal: null,
   blocked: [],
   posture: [],
+  identity: { rows: [], meta: null, dirty: false },
   procs: [],
   procDirty: false,
   procSelected: 0,
@@ -365,6 +366,10 @@ function pumpAll() {
         if (el('researchState')) { el('researchState').innerHTML = 'FAILED'; }
         setResearchBusy(false);
       }
+      if (st.action === 'identity') {
+        if (el('postureState')) { el('postureState').innerHTML = 'FAILED'; }
+        if (el('btnIdentity')) { el('btnIdentity').disabled = false; }
+      }
       if (st.action === 'pslog') {
         if (el('pslogState')) { el('pslogState').innerHTML = 'FAILED'; }
         if (el('btnPsLogRun')) { el('btnPsLogRun').disabled = false; }
@@ -438,6 +443,8 @@ function handleLine(st, raw) {
     case 'port': onPort(e.d); break;
     case 'alert': onAlert(e.d); break;
     case 'posture': onPosture(e.d); break;
+    case 'idmeta': if (e.d) { S.identity.meta = e.d; S.identity.dirty = true; } break;
+    case 'identity': if (e.d) { S.identity.rows.push(e.d); S.identity.dirty = true; } break;
     case 'stat': onStat(e.d); break;
     case 'blocklist': onBlockList(e.d); break;
     case 'ruleset': onRuleset(e.d); break;
@@ -772,6 +779,12 @@ function onDone(st, e) {
   if (d.phase === 'probe') {
     el('postureState').innerHTML = 'COMPLETE';
     el('btnProbe').disabled = false;
+  }
+  if (d.phase === 'identity') {
+    if (el('postureState')) { el('postureState').innerHTML = (d.rows || 0) + ' ITEMS'; }
+    if (el('btnIdentity')) { el('btnIdentity').disabled = false; }
+    S.identity.dirty = true;
+    renderIdentity();
   }
   if (d.phase === 'processes') {
     if (el('procState')) { el('procState').innerHTML = (d.shown || 0) + ' PROCS'; }
@@ -6131,6 +6144,40 @@ function runProbe() {
   startStream('posture', 'probe', {});
 }
 
+function renderIdentity() {
+  var box = el('identityList');
+  if (!box) { return; }
+  var rows = (S.identity && S.identity.rows) ? S.identity.rows : [];
+  if (!rows.length) { box.innerHTML = ''; if (el('identityEmpty')) { el('identityEmpty').style.display = 'block'; } return; }
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || {};
+    var sev = r.sev || 'info';
+    var detail = [];
+    if (r.account) { detail.push('Account: ' + r.account); }
+    if (r.path) { detail.push('Path: ' + r.path); }
+    if (r.detail) { detail.push(r.detail); }
+    out.push('<div class="prow sev-' + esc(sev) + '">'
+      + '<div class="pstate">' + esc(String(r.kind || 'ITEM').toUpperCase()) + '</div>'
+      + '<div class="pbody"><div class="plabel">' + esc(r.name || '-') + '</div>'
+      + '<div class="pdetail">' + esc(detail.length ? detail.join(' | ') : '-') + '</div></div>'
+      + '<div class="micro">' + esc(r.source || '') + '</div></div>');
+  }
+  box.innerHTML = out.join('');
+  if (el('identityEmpty')) { el('identityEmpty').style.display = 'none'; }
+}
+
+function runIdentityInventory() {
+  if (S.streams.identity && !S.streams.identity.done) { return; }
+  S.identity = { rows: [], meta: null, dirty: true };
+  renderIdentity();
+  el('postureState').innerHTML = 'INVENTORY';
+  if (el('btnIdentity')) { el('btnIdentity').disabled = true; }
+  pushConsole('ok', 'Identity/autostart inventory started (read-only, not a detection).', 'posture');
+  var st = startStream('identity', 'identity', {});
+  if (st && st.done && el('btnIdentity')) { el('btnIdentity').disabled = false; }
+}
+
 /* ------------------------------ response ------------------------------ */
 function pickFolder(initial) {
   try {
@@ -6397,6 +6444,7 @@ function wire() {
   bind('btnAbort', 'onclick', abortRun);
   bind('btnProbeTop', 'onclick', function () { showView('posture'); runProbe(); });
   bind('btnProbe', 'onclick', runProbe);
+  bind('btnIdentity', 'onclick', runIdentityInventory);
 
   bind('btnWatch', 'onclick', armIds);
   bind('btnWatchStop', 'onclick', disarmIds);
@@ -7305,6 +7353,7 @@ function init() {
   window.setInterval(function () {
     if (S.hostDirty) { S.hostDirty = false; renderHosts(); renderDetail(); }
     if (S.postureDirty) { S.postureDirty = false; renderPosture(); }
+    if (S.identity.dirty) { S.identity.dirty = false; renderIdentity(); }
     if (S.research.dirty) { renderResearch(); }
     if (S.flow.dirty) { renderFlow(); }
     if (S.web.dirty) { renderWeb(); }

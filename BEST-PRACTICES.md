@@ -95,7 +95,7 @@ everything an operator does with it.
 | 08 DATA | Review the classification first. Purge previews; it deletes only with `-Yes -AckRisk` and only NetTruder-owned data. |
 | 09 IDS / IPS | Arm the IDS for detection. Use BLOCK only for a real containment need; it is TTL-bound. Leave **AUTO-BLOCK HIGH** off unless you accept its behaviour. |
 | 10 TERMINAL | Treat it as a normal shell with your account's full power. Every command is audited. It is not a sandbox. |
-| 11 POSTURE | Report, do not remediate. Open the native Windows tool for any change and apply it through your change process. |
+| 11 POSTURE | Report, do not remediate. Open the native Windows tool for any change and apply it through your change process. **IDENTITY INVENTORY** is a capped census of services, tasks, Run keys and WMI event filters, not a detection: pair each row with an owner, a signed binary, a documented change and a recent event. |
 | 12 PROCESSES | Read-only until KILL. KILL is containment for a suspicious user-mode process, with confirmation and audit. |
 | 13 AUDIT | Review the log regularly. It is the record of what NetTruder actually did. |
 | 14 RESEARCH | Read the `BASIS` line, not just the label. Marker probes are inert and opt-in; run them only with consent. |
@@ -131,6 +131,7 @@ A core practice is to read a label together with its basis.
 | `STATIC LEAD / NOT RUNTIME VERIFIED` | A code or kernel-source finding is a review lead with a checklist, not proof of exploitability. |
 | `STATIC TEXT REVIEW / NOT RUNTIME VERIFIED` | A Deep Review row is a deterministic text clue about one line, not a compiler verdict, runtime result or statement of intent. |
 | `VERIFIED` / `BLOCKED` / `UNRECOGNISED` (call integrity) | A shell call matched, failed or was outside the known shapes at the `S.sh` wrapper. `VERIFIED` means the request file, action and `runId` agreed; it is not proof the process started. `BLOCKED` is a refusal by the guard, not by Windows. |
+| `IDENTITY ROW` / `INVENTORY ONLY` | The row exists in a service list, task list, autostart key or WMI event-filter list. It does not show who created it, whether it is signed or whether it ran. A WMI filter alone does not execute anything; pair it with its consumer binding before treating it as persistence. |
 
 Other evidence rules worth keeping:
 

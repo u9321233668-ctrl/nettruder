@@ -399,6 +399,21 @@ Where a check has a matching Windows tool, the row opens that UI only:
 Security, firewall, optional features, Remote settings, BitLocker, Update or
 Processes. NetTruder does not apply the change.
 
+**IDENTITY INVENTORY** runs engine action `identity` in the same read-only view.
+It reads `Win32_Service`, `Get-ScheduledTask`, the `HKLM`/`HKCU` `Run` and
+`RunOnce` keys, and `root\subscription` event filters. The output is capped at
+200 rows with per-source budgets (80 services, 60 tasks, 30 Run-key values, 30
+WMI filters), so a host with many services still shows tasks and autostarts. A
+source that cannot be read logs a warning and the other sources continue. The
+rows carry kind, name, account, action/path/detail, source and severity; the
+summary is written to the audit log.
+
+This is a census, not a detection. It reads no file signature, task XML,
+registry ACL, WMI consumer/binding or event history and changes no service,
+task, registry value or WMI subscription. A WMI event filter only selects
+events; a consumer binding is what acts. Presence means an entry exists, not
+that it is malicious or that it ever ran.
+
 ### 12 - PROCESSES
 
 A Task Manager-style, read-only inventory: PID, name, owner, CPU percentage,
@@ -419,9 +434,9 @@ management tool.
 One NDJSON file per day under `%LOCALAPPDATA%\NetTruder\audit`. The view lists
 files, loads the newest 1,500 entries newest-first and can open the folder.
 Logged events include monitor start/stop, alerts, blocks, releases, expiries,
-scan summaries, posture probes, process inventories, terminations, coverage
-inventories and terminal command lines. This is a local accountability record,
-not telemetry forwarding.
+scan summaries, posture probes, identity inventories, process inventories,
+terminations, coverage inventories and terminal command lines. This is a local
+accountability record, not telemetry forwarding.
 
 ### 14 - RESEARCH
 

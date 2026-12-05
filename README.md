@@ -316,11 +316,11 @@ secret.
   a trusted slot (monkey-patching), `NT-CODE-030` writes to `__proto__` or a
   shared prototype (tampering/pollution), and `NT-CODE-031` passes a string to a
   timer (delayed code execution). Nine Linux/Unix rules (`NT-CODE-032`..`040`)
-  flag shell download pipes, world-writable modes, disabled SSH host checks,
-  weakened container isolation, eval on external input, passwordless sudo,
-  unpinned base images, root services/timers and credential-path permission
-  changes. They are static leads: the call site alone cannot prove intent or
-  runtime compromise.
+  scan shell scripts, systemd units, Dockerfile/Containerfile and config text
+  for download pipes, world-writable modes, disabled SSH host checks, weakened
+  container isolation, eval on external input, passwordless sudo, unpinned base
+  images, root services/timers and credential-path permission changes. They are
+  static leads: the call site alone cannot prove intent or runtime compromise.
 - **DEEP REVIEW** is an optional, deterministic read-only layer. Turn it on with
   **DEEP REVIEW ON** or type a program description. It reads the description
   from the supplied text first, then from `README.md`, `README.txt`,
@@ -580,6 +580,32 @@ SMBv1), REMOTE (`SystemPropertiesRemote.exe`), BITLOCKER, UPDATE
 (`ms-settings:windowsupdate`), or PROCESSES for listeners bound to all
 interfaces. These buttons only open the relevant Windows UI; NetTruder does not
 apply the change for you.
+
+**IDENTITY INVENTORY** (same view) is a separate read-only census of things that
+start code or select events:
+
+| Source | What is read |
+|---|---|
+| Services | `Win32_Service` name, start account, start mode, state and binary path |
+| Scheduled tasks | `Get-ScheduledTask` name, path, principal/logon type, triggers, state and first action |
+| Autostart keys | `HKLM` and `HKCU` `Run` and `RunOnce` values |
+| WMI event filters | `root\subscription` `__EventFilter` rows, with query and namespace |
+
+Rows are capped at 200 total, with per-source budgets (80 services, 60 tasks,
+30 Run-key values, 30 WMI filters) so one large source does not hide the others.
+Each row shows the kind, name, account, action/path/detail and source. WMI event
+filters are marked `med` because a filter is half of an event subscription: the
+filter selects events and a separate consumer binding decides what runs. A
+filter alone does not run code, so pair it with its consumer before treating it
+as persistence.
+
+**Presence is not malice.** The inventory does not prove who created an entry,
+whether a binary is signed, whether the action has ever run, or whether a task
+was changed recently. It also does not read task XML, registry ACLs, service
+DLLs, file signatures, WMI consumers/bindings or event history. Correlate a row
+with an owner, a signed binary or reviewed script, a documented change and a
+recent event before calling it suspicious. The pass changes no service, task,
+registry value or WMI subscription.
 
 ### 12 - PROCESSES
 
@@ -964,8 +990,9 @@ Run on the test host after the rename and the new modules landed:
 | Deep Review fixture (re-run) | 2 files, 21 review rows, 2 findings, 1 claim mismatch, 1 high-risk row, secret masked, `callIntegrityFindings:0` |
 | Deep Review off | same two findings, 0 review rows, no `codedeepmeta`/`codeline` events |
 | Call-integrity static fixture | 1 file, 4 findings, 3 high-risk rows, `callIntegrityFindings:4`, rules 029/030/031 |
-| Linux static fixture | 4 files (shell, systemd unit, Dockerfile, sudoers text), 8 findings, 14 review rows, `linuxFindings:8`; Deep Review off produced the same 8 findings and 0 review rows |
+| Linux static fixture | 4 files (shell, systemd unit, Dockerfile, sudoers text), 9 findings, 15 review rows, `linuxFindings:9`; Deep Review off produced the same 9 findings and 0 review rows |
 | Linux false-positive check | repo smoke (93 files) reports `linuxFindings:0` after narrowing the eval and container patterns |
+| Identity inventory | 154 rows on the test host (80 services, 60 tasks, 13 Run-key values, 1 WMI filter), `phase:identity`; no service, task, registry or WMI value changed |
 | Call-integrity runtime guard | mshta harness 33/33: verified launch forwarded, wrong shim/path/action/runId/missing file blocked, known editor/explorer/elevated shapes allowed, unknown warned, real shell not exposed, blocked call not retried, in-memory demo starts nothing, in-panel note and named power/danger sections present |
 | Deep Review UI runtime | mshta harnesses 16/16 and 11/11: auto-enable, off flags, event ingestion, line guide, deep jump, guide modal, review-only export |
 | Deep Review cross-boundary | HTA-written request, engine `-RequestFile`, HTA ingestion | 23/23 checks: request flags, 2 files, 21 rows, line guide, mismatch, secret masking, report, off path |
@@ -978,7 +1005,7 @@ Run on the test host after the rename and the new modules landed:
 | Web - live loopback | 9 findings, grade D, HTTP 200 |
 | Web - refused target | 1 finding (`NT-WEB-000`), grade n/a |
 | Claim check - local text | 4 rows, 7 indicator matches, no lookups |
-| Engine/UI event kinds | 72 UI cases matched 72 engine kinds; 0 missing |
+| Engine/UI event kinds | 74 UI cases matched 74 engine kinds; 0 missing |
 | Console script | JS parse OK, CSS braces balanced, code/UI sources ASCII |
 
 Validation artifacts are not shipped: the pre-rename backup and the temporary
@@ -1016,6 +1043,10 @@ for the full read-out.
 - The process view shows the top 90 processes by listeners, CPU and memory, not
   every process on a busy host. Owner names are blank where the token cannot be
   read without elevation.
+- The identity inventory is a capped census, not a detection. It stops at 200
+  rows, does not verify signatures or task XML, and cannot prove that an entry
+  ran or who created it. An unavailable source is logged and the rest of the
+  inventory still runs.
 - KILL cannot terminate a process you do not have rights to end; run
   `Launch-Elevated.cmd` if that is intended.
 - Only IPv4 targets can be blocked.
