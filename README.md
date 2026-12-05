@@ -494,6 +494,18 @@ and low alerts also appear as dismissible toasts in the lower-right corner with
 the same REMEDY / PROCESS / DISMISS actions. The modal's buttons are copy,
 elevated-shell, and native-UI only; it never offers to disable a control.
 
+The REMEDY card leads with a four-part evidence panel:
+
+| Field | What it answers |
+|---|---|
+| **WHAT IT IS** | A local, rule-based alert: the rule matched observed connection metadata while the monitor was armed. |
+| **WHAT IT SUGGESTS** | The matched condition and the process/peer/time to read together, not a verdict. |
+| **WHAT IT CANNOT PROVE** | An alert is not compromise: no payload or intent, possible false positive, only traffic seen while armed. A missing alert is not proof of absence. Auto-block is TTL-bound containment. |
+| **WHAT TO COLLECT NEXT** | Process binary and parent, peers and ports, the same peer in other logs, and preserved evidence before blocking or killing. |
+
+The panel is interpretation of alert metadata only. The alert row and the
+observed command line remain the raw evidence.
+
 **BLOCK** on an alert, or the response list, creates a temporary pair of firewall
 rules. **RELEASE ALL** removes every NetTruder rule. **DISARM** stops the monitor
 cleanly. **FIREWALL** opens `wf.msc` for inspection; NetTruder never changes other
@@ -764,6 +776,15 @@ browser versus background applications.
   source, cached hostname, process path and masked command line, socket state,
   first/last seen, sample count, and a plain-language explanation of how the
   traffic is sent or arrives.
+- **EVIDENCE CARD**: every flow detail opens with four fixed questions, so a
+  socket row is not read as payload proof.
+
+  | Field | What it answers |
+  |---|---|
+  | **WHAT IT IS** | A read-only row from the local connection table: endpoints, protocol, owning process and state. Direction is inferred from the listening-port set. |
+  | **WHAT IT SUGGESTS** | Whether this is an accepted inbound connection, a listener (exposure, not activity), a UDP bind with no peer, a closing socket, or an egress flow to compare against a baseline. |
+  | **WHAT IT CANNOT PROVE** | Socket metadata is not payload. It cannot show content, intent, the user action that started it, or that the peer is legitimate. Cached names can be stale; a blank name is a visibility gap; a host-only URL is a guess, not the full URL; UDP has no state. |
+  | **WHAT TO COLLECT NEXT** | Correlate the PID with its process tree and signed binary, check first/last seen and sample count, resolve the peer, compare it with the baseline, and preserve the row before killing or blocking. Payload detail needs the manual pktmon recipe under authorisation. |
 - **URL SOURCES**: every browser flow always gets a host-only endpoint such as
   `https://cached-host/` or `https://IP:port/`, labelled `HOST ONLY`. This is
   inferred from the socket and DNS cache and never claims a full visited path.
@@ -993,6 +1014,7 @@ Run on the test host after the rename and the new modules landed:
 | Linux static fixture | 4 files (shell, systemd unit, Dockerfile, sudoers text), 9 findings, 15 review rows, `linuxFindings:9`; Deep Review off produced the same 9 findings and 0 review rows |
 | Linux false-positive check | repo smoke (93 files) reports `linuxFindings:0` after narrowing the eval and container patterns |
 | Identity inventory | 154 rows on the test host (80 services, 60 tasks, 13 Run-key values, 1 WMI filter), `phase:identity`; no service, task, registry or WMI value changed |
+| Evidence cards | mshta harness 28/28: four labels render, HTML is escaped, egress/inbound/listen/UDP flows each get the right limit, alert card states no-payload/false-positive/armed-window limits, both detail modals include the card, CSS classes present |
 | Call-integrity runtime guard | mshta harness 33/33: verified launch forwarded, wrong shim/path/action/runId/missing file blocked, known editor/explorer/elevated shapes allowed, unknown warned, real shell not exposed, blocked call not retried, in-memory demo starts nothing, in-panel note and named power/danger sections present |
 | Deep Review UI runtime | mshta harnesses 16/16 and 11/11: auto-enable, off flags, event ingestion, line guide, deep jump, guide modal, review-only export |
 | Deep Review cross-boundary | HTA-written request, engine `-RequestFile`, HTA ingestion | 23/23 checks: request flags, 2 files, 21 rows, line guide, mismatch, secret masking, report, off path |

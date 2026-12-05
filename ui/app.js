@@ -1958,6 +1958,24 @@ function showElevationRemedy(e) {
 }
 
 
+function alertEvidence(a) {
+  if (!a) { return null; }
+  return {
+    is: 'A local, rule-based IDS alert: ' + (a.id || 'an unnamed rule')
+      + ' matched while the monitor was armed. It records what the rule observed in '
+      + 'connection metadata, not a confirmed intrusion.',
+    suggests: 'The rule fired because: ' + (a.detail || a.title || 'the matched condition')
+      + ' Read it together with the process, peer and time before drawing a conclusion.',
+    cannot: 'An alert is not proof of compromise. It does not show payload or intent, it can be a '
+      + 'false positive, and it only covers traffic the monitor could see while it was armed. '
+      + 'A missing alert is not proof of absence. If auto-block ran, that is TTL-bound containment, '
+      + 'not a verdict.',
+    collect: 'Record the time, process, PID, peers and ports. Check the process binary and its parent, '
+      + 'compare the peer with your baseline, and look for the same peer in other logs. Preserve '
+      + 'evidence before you block or kill anything.'
+  };
+}
+
 function showAlertRemedy(a) {
   if (!a) { return; }
   var rx = a.remedy || null;
@@ -1974,6 +1992,7 @@ function showAlertRemedy(a) {
     kicker: (a.id || 'ALERT') + ' / ' + String(a.sev || '').toUpperCase() + (a.proc ? ' / ' + a.proc : ''),
     sev: a.sev || 'med',
     detail: detail,
+    html: evidenceCardHtml(alertEvidence(a)),
     fix: steps,
     native: rx ? (rx.native || '') : 'taskmgr.exe',
     note: (rx && rx.note) ? rx.note : DEFAULT_REMEDY_NOTE,
@@ -2213,6 +2232,21 @@ function kvHtml(rows) {
   }
   h.push('</div>');
   return h.join('');
+}
+
+function evidenceCardHtml(card) {
+  if (!card) { return ''; }
+  function row(cls, label, text) {
+    if (!text) { return ''; }
+    return '<div class="evrow ' + cls + '"><div class="evlabel">' + esc(label) + '</div>'
+      + '<div class="evtext">' + esc(text) + '</div></div>';
+  }
+  return '<div class="evidence">'
+    + row('evis', 'WHAT IT IS', card.is)
+    + row('evsug', 'WHAT IT SUGGESTS', card.suggests)
+    + row('evcannot', 'WHAT IT CANNOT PROVE', card.cannot)
+    + row('evcollect', 'WHAT TO COLLECT NEXT', card.collect)
+    + '</div>';
 }
 
 function showHint(text) {
@@ -5037,6 +5071,51 @@ function renderNet() {
   }
 }
 
+function netEvidence(f) {
+  if (!f) { return null; }
+  var name = f.name || ('pid ' + f.pid);
+  var clsName = f.cls === 'browser' ? 'browser' : (f.cls === 'system' ? 'system' : 'background');
+  var is = 'A read-only socket row from the local connection table: local endpoint '
+    + f.local + ', remote endpoint ' + f.remote + ' over ' + f.proto + ', owned by ' + name
+    + ', in state ' + f.state + '. Direction is inferred from the local listening-port set, '
+    + 'not from packet capture.';
+  var suggests;
+  if (f.dir === 'inbound') {
+    suggests = 'A peer at ' + f.remote + ' contacted ' + name + ' on ' + f.local + '. '
+      + 'That is an accepted connection, so look at the listener and the peer together.';
+  } else if (f.dir === 'listen') {
+    suggests = name + ' is bound to ' + f.local + ' and waiting for inbound connections. '
+      + 'No session is open yet, so this is exposure, not activity.';
+  } else if (f.dir === 'udp') {
+    suggests = name + ' holds a UDP endpoint at ' + f.local + '. UDP has no connection state, '
+      + 'so this row does not show a peer or a completed exchange.';
+  } else if (f.dir === 'recent') {
+    suggests = 'A socket from ' + f.local + ' to ' + f.remote + ' is closing or waiting. '
+      + 'It is evidence of a recent transfer, not a live session.';
+  } else {
+    suggests = name + ' sent from ' + f.local + ' to ' + f.remote
+      + (f.host ? ' (cached name ' + f.host + ')' : '') + '. The ' + clsName
+      + ' class tells you which baseline to compare against.';
+  }
+  var cannot = 'Socket metadata is not payload. This row does not show what was sent or received, '
+    + 'whether the content was malicious, which user action started it, or whether the remote host '
+    + 'is legitimate. A cached name can be stale or shared, and a blank name is a visibility gap, '
+    + 'not proof of a direct-IP connection. ';
+  if (f.urlSource === 'browser-history') {
+    cannot += 'The URL and title come from opted-in browser history matched by host or resolved IP; '
+      + 'they are not proven to belong to this exact request. ';
+  } else {
+    cannot += 'Any URL shown is reconstructed from the socket and DNS cache, so it is a host-level '
+      + 'guess, not the full URL. ';
+  }
+  if (f.proto === 'UDP') { cannot += 'UDP has no connection state. '; }
+  var collect = 'Correlate ' + (f.pid ? ('PID ' + f.pid) : name) + ' with its process tree and signed binary, check '
+    + 'first/last seen and sample count, resolve the remote address, and compare the destination '
+    + 'with your normal baseline. If payload detail is required, use the manual pktmon recipe with '
+    + 'authorisation. Preserve this row before you kill or block anything.';
+  return { is: is, suggests: suggests, cannot: cannot, collect: collect };
+}
+
 function netDetailRows(f) {
   if (!f) { return []; }
   return [
@@ -5086,9 +5165,17 @@ function showNetDetail() {
     return;
   }
   var rows = netDetailRows(f);
+  var ev = netEvidence(f);
   var copy = [];
+  if (ev) {
+    copy.push('WHAT IT IS: ' + ev.is);
+    copy.push('WHAT IT SUGGESTS: ' + ev.suggests);
+    copy.push('WHAT IT CANNOT PROVE: ' + ev.cannot);
+    copy.push('WHAT TO COLLECT NEXT: ' + ev.collect);
+    copy.push('');
+  }
   for (var i = 0; i < rows.length; i++) { copy.push(rows[i][0] + ': ' + rows[i][1]); }
-  var h = [kvHtml(rows)];
+  var h = [evidenceCardHtml(ev), kvHtml(rows)];
   h.push('<div class="row buttons"><button class="btn small" data-nact="tm">TASK MANAGER</button>'
     + '<button class="btn small" data-nact="fw">FIREWALL</button></div>');
   showModal({
@@ -5213,6 +5300,7 @@ function showNetLegend() {
       'Direction is inferred from the local listening-port set: LISTEN is an arrival path, INBOUND means a peer contacted a local listener, OUTBOUND means a local process opened the connection.',
       'Names come from the local DNS cache. A blank name is a visibility gap, not proof of a direct-IP connection. With browser history opted in, up to 24 read-only A-record lookups may pair a history host with an IP-only socket.',
       'UDP has no connection state; only the local bind and owner are measured.',
+      'Click a flow and open DETAIL for an evidence card: what the row is, what it suggests, what it cannot prove and what to collect next. The card is interpretation of socket metadata, not payload or intent.',
       'Use RUN INVENTORY for a snapshot or LIVE 30s for bounded sampling. Both are read-only and never inspect payloads.',
       'Findings are review triggers with remediation. NetTruder never changes a firewall, DNS setting or security control from this view.'
     ],
@@ -5810,7 +5898,7 @@ function renderClaim() {
 /* ------------------------------- onboarding ----------------------------- */
 var VIEW_HINTS = {
   sweep: 'Start here. Derive the local subnet, run a sweep, then select a host and open a finding for remediation.',
-  ids: 'IDS/IPS shows alerts and posture. Control rows are clickable: they enable, harden or open native UI. NetTruder never turns a control off.',
+  ids: 'IDS/IPS shows alerts and posture. The REMEDY card separates what an alert is, what it suggests, what it cannot prove and what to collect next. Control rows are clickable: they enable, harden or open native UI. NetTruder never turns a control off.',
   flow: 'The flow map is read-only. Boxes are processes and remote endpoints; lines are parent links and connections. Click a box for its command line.',
   web: 'Enter a loopback or private URL for a passive check. Public hosts need the explicit opt-in. The graph is inferred from the response.',
   code: 'Point this at a source folder for a static review. Kernel source review and the static WinDbg guide are read-only; files are never run.',
@@ -5823,7 +5911,7 @@ var VIEW_HINTS = {
   processes: 'Inspect, locate and end processes here. Task Manager, Resource Monitor and Services stay available from the same view.',
   audit: 'Audit is the local activity record. Exports stay inside the NetTruder data root.',
   research: 'Research groups techniques by platform and class, shows observed blocks and control gaps, and gives remediation for every row.',
-  network: 'Network inventories sockets, owners, adapters, routes and cached names. Browser and background flows are separated. Live sampling is bounded and never captures packets.',
+  network: 'Network inventories sockets, owners, adapters, routes and cached names. Browser and background flows are separated. Open DETAIL for an evidence card: what the row is, what it suggests, what it cannot prove and what to collect next. Live sampling is bounded and never captures packets.',
   pslog: 'This read-only view checks Script Block Logging, shows masked 4104 records with the WHO / WHAT / WHERE fields present in each event, and reads explicit PowerShell block events from AppLocker, WDAC/CI and Defender. Click any event for verbose detail; click a finding for state and remediation.',
   claim: 'CLAIM CHECK scores wording indicators locally and never decides what is true. Use the findings as a verification checklist. HIDE ROW only declutters this panel; no page, host or policy is changed.'
 };

@@ -1316,6 +1316,38 @@ input, select, button { font-family: inherit; }
   word-break: break-all;
 }
 .mnote { margin-top: 8px; font-size: 10.5px; color: #4e6470; white-space: normal; word-break: break-word; }
+.evidence {
+  margin: 0 0 10px;
+  border: 1px solid #16262f;
+  border-left: 3px solid rgba(93,171,208,0.5);
+  background: #081016;
+}
+.evrow {
+  display: flex;
+  align-items: flex-start;
+  padding: 7px 10px;
+  border-top: 1px solid #0f1b23;
+}
+.evrow:first-child { border-top: none; }
+.evlabel {
+  flex: 0 0 118px;
+  width: 118px;
+  margin-right: 10px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: #5f7d8c;
+}
+.evtext {
+  flex: 1 1 auto;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #a9becb;
+  word-break: break-word;
+}
+.evidence .evsug .evlabel { color: #9adcfb; }
+.evidence .evcannot .evlabel { color: #ffd18a; }
+.evidence .evcollect .evlabel { color: #8df3c6; }
 .mbtn {
   margin-right: 7px;
   margin-top: 3px;

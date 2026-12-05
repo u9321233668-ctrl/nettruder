@@ -639,6 +639,10 @@ bypass, obfuscation or evasion is attempted. The lab exports
 - A 121-file Deep Review fixture emitted 120 `codefile` rows with the
   review-heavy file retained and `fileListLimited:true`, confirming the
   findings-plus-review ordering at the cap.
+- The evidence-card harness passed 28/28 in mshta: the four labels render, HTML
+  is escaped, egress/inbound/listen/UDP flows each carry the right limit, the
+  alert card states the no-payload, false-positive and armed-window limits, both
+  detail modals include the card, and the CSS classes are present.
 - `ui\app.js` parses (JS parse OK), CSS braces balance and the code/UI sources
   are ASCII-only.
 - Validation artifacts are not shipped: the pre-rename backup and the temporary
@@ -737,6 +741,34 @@ subscription acts at all. A filter is marked `med` as a review prompt, not as
 proof of persistence. Pair a row with an owner, a reviewed binary or script, a
 change record and a recent event. The test host produced 154 rows: 80 services,
 60 tasks, 13 Run-key values and 1 WMI filter, ending with `phase:identity`.
+
+### 12.12 Evidence cards - interpreting metadata without overclaiming
+
+NETWORK flow detail and IDS alert remedy now lead with the same four fixed
+questions. The point is a habit: before acting on a row, separate what was
+measured, what it could mean, what it cannot show, and what to collect next.
+
+- **WHAT IT IS** describes the record. For a flow it is a local connection-table
+  row (endpoints, protocol, owner, state); for an alert it is a local rule match
+  on connection metadata while the monitor was armed.
+- **WHAT IT SUGGESTS** gives the plausible reading. Inbound is an accepted
+  connection, a listener is exposure rather than activity, UDP has no peer,
+  a closing socket is a recent transfer, egress is compared with a baseline.
+- **WHAT IT CANNOT PROVE** is the important field. Socket metadata is not
+  payload: it does not show content, intent, the user action that started it or
+  whether the peer is legitimate. Cached names can be stale, a blank name is a
+  visibility gap, a host-only URL is a guess rather than the full URL, and UDP
+  has no state. An alert is not compromise: false positives are possible and the
+  monitor only saw traffic while armed, so a missing alert is not proof of
+  absence. Auto-block is TTL-bound containment, not a verdict.
+- **WHAT TO COLLECT NEXT** names the next evidence: PID, process tree, signed
+  binary, first/last seen, peer resolution and baseline comparison for a flow;
+  binary, parent, peers, ports and cross-log matches for an alert. Preserve data
+  before blocking or killing.
+
+The card is generated from the row the operator is already looking at. It adds
+no new collection, no packet capture and no network lookup, and it does not
+change how a flow or alert is scored.
 
 ---
 

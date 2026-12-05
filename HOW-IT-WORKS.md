@@ -362,6 +362,15 @@ kill the owning process with confirmation, or open Task Manager. High, medium
 and low alerts also appear as dismissible toasts with the same evidence-led
 actions. The modal never offers to disable a control.
 
+The REMEDY modal leads with a four-part evidence panel: **WHAT IT IS** says the
+row is a local rule match on connection metadata; **WHAT IT SUGGESTS** repeats
+the matched condition and the process/peer/time to read together; **WHAT IT
+CANNOT PROVE** says an alert is not compromise, no payload or intent is shown,
+false positives are possible, and the monitor only saw traffic while armed;
+**WHAT TO COLLECT NEXT** asks for the binary and parent, peers and ports, the
+same peer in other logs, and preserved evidence. A missing alert is not proof of
+absence, and auto-block is containment, not a verdict.
+
 `BLOCK` creates a temporary pair of firewall rules only. `RELEASE ALL` removes
 every NetTruder rule; other firewall rules are untouched. `DISARM` stops the
 monitor. `AUTO-BLOCK HIGH` is off by default and, when enabled, blocks only
@@ -497,11 +506,18 @@ file is copied, changed or deleted and no DNS setting is modified.
 Findings and detail are modal buttons with state and remediation: broad
 listeners, RDP exposure, handler-style egress, unusual background egress,
 direct-IP traffic without a cached name, private peers on management ports and
-sockets whose owner the token cannot read. `PATHS / ROUTES` lists interfaces,
-gateways, DNS servers, MAC addresses and the IPv4 route table. `PKTMON RECIPE`
-is copyable guidance for an administrator; NetTruder never launches pktmon or
-reads an ETL. UDP endpoints appear as local binds because UDP has no connection
-state.
+sockets whose owner the token cannot read. Every flow detail leads with a
+four-part evidence panel: **WHAT IT IS** (endpoints, protocol, owner and state
+from the local connection table), **WHAT IT SUGGESTS** (inbound acceptance,
+listener exposure, a UDP bind, a closing socket or egress to compare with the
+baseline), **WHAT IT CANNOT PROVE** (socket metadata is not payload; cached names
+can be stale; a blank name is a visibility gap; a host-only URL is a guess; UDP
+has no state), and **WHAT TO COLLECT NEXT** (PID, process tree, signed binary,
+first/last seen, peer resolution, baseline comparison and preserved evidence).
+`PATHS / ROUTES` lists interfaces, gateways, DNS servers, MAC addresses and the
+IPv4 route table. `PKTMON RECIPE` is copyable guidance for an administrator;
+NetTruder never launches pktmon or reads an ETL. UDP endpoints appear as local
+binds because UDP has no connection state.
 
 ### 16 - PS LOGGING
 
