@@ -647,6 +647,12 @@ bypass, obfuscation or evasion is attempted. The lab exports
   binding exist, all eight topics render, the guide maps to Code Audit and states
   the static-review limit, steps and copy text are present, and the guide
   function contains no shell or process token.
+- The Worked Example walkthrough passed 33/33 in mshta: the button and binding
+  exist, the `NT-CODE-036` fixture finding and six-line source render, the rule
+  anatomy and all eight trace steps are present, the cannot-prove section and
+  six-question checklist render, the safer `case` rewrite and re-audit step are
+  present, the honest fixture limit is stated, copy and steps are present, and
+  the function contains no shell, process or filesystem token.
 - `ui\app.js` parses (JS parse OK), CSS braces balance and the code/UI sources
   are ASCII-only.
 - Validation artifacts are not shipped: the pre-rename backup and the temporary
@@ -798,6 +804,33 @@ The guide then states the mapping: a finding claims a source reached a sink
 without an intervening control, and a match is a lead, not proof. It also states
 the static-review limit: text review cannot see runtime configuration or prove
 intent. The guide executes, compiles, installs and connects to nothing.
+
+### 12.14 Worked example: reading one real finding
+
+The **WORKED EXAMPLE** button turns the reading method into a single end-to-end
+walkthrough. It uses a real engine result from a synthetic static-review fixture:
+`NT-CODE-036` ("External input reaches eval"), high severity, CWE-94,
+A03:2021 Injection, confidence medium, at `setup.sh:5`, snippet
+`eval "$(cat /tmp/input)"`. The finding is honest about its status:
+`STATIC LEAD / NOT RUNTIME VERIFIED`.
+
+The walkthrough shows the six-line file, the rule anatomy, and the eight reading
+questions applied to this line: tokenisation and the command substitution, the
+`setup.sh -> cat -> eval` call path, why `eval` shares the shell scope, why there
+is no type check on shell text, how an empty or malformed substitution hides the
+failure, why `/tmp/input` is a trust boundary, the predictable-path race, and the
+final source-to-sink flow where `cat` validates nothing.
+
+It then separates proof from inference. The lead cannot prove who writes
+`/tmp/input`, that the writer is untrusted, the runtime account, or that the line
+is reachable. A six-question checklist names what a human must confirm. A fixed
+`case` action table shows a safer shape that lets outside text choose among
+reviewed actions but not introduce code. The re-audit step is to run Code Audit
+again and confirm the rule no longer matches line 5.
+
+The example is deliberately bounded. It reads no file, runs no shell, opens no
+container and never touches `/tmp`. It proves neither runtime reachability nor
+intent; it is reasoning over text the engine already returned.
 
 ---
 

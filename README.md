@@ -373,6 +373,13 @@ secret.
   concurrency and data flow, then maps each one to a review question: which value
   reached which sink, and what control sat on the path. It is a reading method,
   not a language course; it executes nothing and cannot prove a program safe.
+- **WORKED EXAMPLE** reads one real `NT-CODE-036` finding end to end: a static
+  `eval "$(cat /tmp/input)"` match at `setup.sh:5` in a synthetic fixture. It
+  shows the rule anatomy, applies the eight reading questions, separates what the
+  lead proves from what it cannot, gives a six-question confirmation checklist,
+  offers a fixed `case` action-table rewrite, and states the re-audit step. It is
+  a read of fixture text: it executes nothing, reads nothing from `/tmp`, and
+  does not prove runtime reachability.
 - The toolbar filters by severity or text, sorts by severity/file/rule/line,
   exports a text report and opens the selected file in an external editor.
   The editor handoff never writes from NetTruder itself.
@@ -1019,6 +1026,7 @@ Run on the test host after the rename and the new modules landed:
 | Identity inventory | 154 rows on the test host (80 services, 60 tasks, 13 Run-key values, 1 WMI filter), `phase:identity`; no service, task, registry or WMI value changed |
 | Evidence cards | mshta harness 28/28: four labels render, HTML is escaped, egress/inbound/listen/UDP flows each get the right limit, alert card states no-payload/false-positive/armed-window limits, both detail modals include the card, CSS classes present |
 | Programming Basics guide | mshta harness 23/23: toolbar button and binding present, all eight topics render, the guide maps to Code Audit and states the static-review limit, copy and steps present, no shell/process token in the function |
+| Worked example | mshta harness 33/33: toolbar button and binding present, `NT-CODE-036` fixture finding and six-line source render, rule anatomy and all eight trace steps present, cannot-prove and six-question checklist present, safer `case` rewrite and re-audit step present, honest limit stated, no shell/process/filesystem token in the function |
 | Call-integrity runtime guard | mshta harness 33/33: verified launch forwarded, wrong shim/path/action/runId/missing file blocked, known editor/explorer/elevated shapes allowed, unknown warned, real shell not exposed, blocked call not retried, in-memory demo starts nothing, in-panel note and named power/danger sections present |
 | Deep Review UI runtime | mshta harnesses 16/16 and 11/11: auto-enable, off flags, event ingestion, line guide, deep jump, guide modal, review-only export |
 | Deep Review cross-boundary | HTA-written request, engine `-RequestFile`, HTA ingestion | 23/23 checks: request flags, 2 files, 21 rows, line guide, mismatch, secret masking, report, off path |

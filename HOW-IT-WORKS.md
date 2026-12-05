@@ -309,6 +309,15 @@ which value reached which sink, and what control sat on the path. It is a readin
 method, not a language course. It executes, compiles, installs and connects to
 nothing, and it states that a static review cannot prove a program safe.
 
+**WORKED EXAMPLE** applies that method to one real finding. It reads the
+`NT-CODE-036` match at `setup.sh:5` (`eval "$(cat /tmp/input)"`) from a synthetic
+fixture and walks the line: the source-to-sink path, the eight reading questions,
+what the rule proves and what it does not, a six-question confirmation checklist,
+a fixed `case` action-table rewrite, and the re-audit step. The fixture is
+labelled as synthetic and the result as a static lead. The walkthrough reads no
+file, runs no shell and cannot confirm runtime reachability; it is reasoning over
+text the engine already returned.
+
 `WRITE MODE OFF` is the default and resets on every audit and restart. Turning
 it on requires confirmation; fetching raw source requires another confirmation;
 SAVE requires a third. Saves pass a path guard, preserve encoding and line
