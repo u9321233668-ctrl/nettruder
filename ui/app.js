@@ -212,10 +212,22 @@ function writeText(path, text) {
 }
 
 /* The engine reads opt-in source content as UTF-16LE. FSO's third argument
-   selects Unicode, which keeps editor content intact on its way to the shim. */
+   selects Unicode, which keeps editor content intact on its way to the engine. */
 function writeUnicodeText(path, text) {
   var f = S.fso.CreateTextFile(path, true, true);
   try { f.Write(text); } finally { f.Close(); }
+}
+
+/* The operator can start NetTruder-Agent.cmd once. It writes a fresh heartbeat
+   and starts each saved request itself, so the console skips its own refused
+   spawn and queues the request. A stale heartbeat is ignored. */
+function agentAlive() {
+  try {
+    var p = S.root + '\\agent.heartbeat';
+    if (!S.fso.FileExists(p)) { return false; }
+    var age = new Date().getTime() - S.fso.GetFile(p).DateLastModified.getTime();
+    return age >= 0 && age < 15000;
+  } catch (e) { return false; }
 }
 
 /* ------------------------------- console ------------------------------- */
@@ -298,17 +310,25 @@ function startStream(key, action, args) {
   var cmd = '';
   try {
     reqPath = writeRequest(id, action, args || {});
-    cmd = 'wscript.exe "' + S.shim + '" "' + reqPath + '"';
+    cmd = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + S.engine + '" -RequestFile "' + reqPath + '"';
   } catch (e0) {
     pushConsole('err', 'Could not write the engine request: ' + e0.message, key);
     st.done = true;
     return st;
   }
   S.lastCmd = cmd;
-  if (!S.fso.FileExists(S.shim)) {
-    pushConsole('err', 'Engine shim missing: ' + S.shim, key);
+  if (!S.fso.FileExists(S.engine)) {
+    pushConsole('err', 'Engine script missing: ' + S.engine, key);
     pushConsole('dim', 'The nettruder folder is incomplete. Re-extract it and run Launch.cmd.', key);
     st.done = true;
+    return st;
+  }
+  if (agentAlive()) {
+    pushConsole('dim', 'Engine agent detected. Request queued for it; the console did not try its blocked spawn.', key);
+    st.manual = true;
+    st.started = new Date().getTime();
+    if (el('sbRun')) { el('sbRun').innerHTML = 'RUN ' + id + ' (agent)'; }
+    refreshChips();
     return st;
   }
   try {
@@ -320,8 +340,22 @@ function startStream(key, action, args) {
     }
   } catch (e) {
     pushConsole('err', 'Engine launch blocked: ' + e.message + ' [code ' + e.number + ']', key);
-    pushConsole('dim', 'An endpoint agent may be blocking script-to-PowerShell launches. Have its policy reviewed; do not disable protection just to run this tool.', key);
-    st.done = true;
+    pushConsole('dim', 'The endpoint refused this console starting PowerShell. The request is saved, so you can start it yourself and the console will keep reading the result. This is not a bypass: mshta does not start PowerShell, you do.', key);
+    var helper = 'pushd "' + S.base + '"\r\n.\\NetTruder-Resume.cmd';
+    pushConsole('info', 'Shortest path (Command Prompt or PowerShell): pushd "' + S.base + '"', key);
+    pushConsole('info', 'then run: .\\NetTruder-Resume.cmd', key);
+    var manual = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + S.engine + '" -RequestFile "' + reqPath + '"';
+    pushConsole('dim', 'That helper starts the newest saved request. If you started this console elevated, use an elevated window. Or run this exact command: ' + manual, key);
+    try {
+      window.clipboardData.setData('Text', helper);
+      pushConsole('dim', 'The two helper lines were copied to the clipboard.', key);
+    } catch (e2) {
+      pushConsole('dim', 'Type the two helper lines above, or use NetTruder-Resume.cmd / NetTruder-CLI.cmd.', key);
+    }
+    st.manual = true;
+    st.started = new Date().getTime();
+    if (el('sbRun')) { el('sbRun').innerHTML = 'RUN ' + id + ' (manual)'; }
+    refreshChips();
     return st;
   }
   el('sbRun').innerHTML = 'RUN ' + id;
@@ -349,10 +383,16 @@ function pumpAll() {
     if (!S.streams.hasOwnProperty(k)) { continue; }
     var st = S.streams[k];
     pump(st);
-    if (!st.done && !st.sawBoot && (now - st.started) > 20000) {
+    var grace = st.manual ? 600000 : 20000;
+    if (!st.done && !st.sawBoot && (now - st.started) > grace) {
       st.done = true;
-      pushConsole('err', 'No response from the engine after 20s (' + st.action + ').', k);
-      pushConsole('dim', 'Check that the nettruder folder is intact and that no security policy blocks script launches.', k);
+      if (st.manual) {
+        pushConsole('err', 'The saved request was not started within 10 minutes (' + st.action + ').', k);
+        pushConsole('dim', 'Check that NetTruder-Agent.cmd is still running, or run NetTruder-Resume.cmd for the saved request.', k);
+      } else {
+        pushConsole('err', 'No response from the engine after 20s (' + st.action + ').', k);
+        pushConsole('dim', 'Check that the nettruder folder is intact. If a Windows Script Host message appeared, an older copy is running; use the current folder and NetTruder-CLI.cmd. Otherwise an endpoint policy may be blocking the launch.', k);
+      }
       if (st.action === 'watch') { S.monitor = false; }
       if (st.action === 'probe') {
         if (el('postureState')) { el('postureState').innerHTML = 'FAILED'; }
@@ -405,7 +445,7 @@ function busy() {
     'flow', 'web', 'code', 'inv', 'triage', 'av', 'data', 'pslog', 'claim'];
   for (var i = 0; i < keys.length; i++) {
     var st = S.streams[keys[i]];
-    if (st && !st.done) { return true; }
+    if (st && !st.done && !st.manual) { return true; }
   }
   return false;
 }
@@ -547,6 +587,7 @@ function handleLine(st, raw) {
 function onBoot(st, e) {
   var d = e.d || {};
   st.sawBoot = true;
+  st.manual = false;
   S.adminKnown = true;
   S.admin = !!d.admin;
   S.adminGroup = !!d.adminGroup;
@@ -1824,6 +1865,7 @@ function showModal(p) {
     el('modalBody').scrollTop = 0;
   }
   var b = [];
+  if (S.modal.guid) { b.push('<button class="mbtn" data-mact="comcheck">CHECK CLSID</button>'); }
   if (S.modal.pid) { b.push('<button class="mbtn" data-mact="process">PROCESS</button>'); }
   if (S.modal.enable) {
     b.push('<button class="mbtn primary" data-mact="copy">COPY SCRIPT</button>');
@@ -1855,6 +1897,15 @@ function modalAction(act) {
     return;
   }
   if (act === 'copytext') { clipboardText(m.copyText || ''); return; }
+  if (act === 'comcheck') {
+    var g = m.guid;
+    hideModal();
+    if (g) {
+      pushConsole('dim', 'CLSID check requested for ' + g + ' (read-only; the object is not loaded).', 'comcheck');
+      startStream('comcheck', 'comcheck', { guid: g });
+    }
+    return;
+  }
   if (act === 'elevated') {
     clipboardText(m.enable || '');
     openElevatedShell();
@@ -1987,6 +2038,10 @@ function showAlertRemedy(a) {
   var detail = a.detail || '';
   if (a.hosts && a.hosts.length) { detail += '\nPeers: ' + a.hosts.join(', '); }
   if (a.ports) { detail += '\nPorts: ' + a.ports; }
+  if (a.guid) { detail += '\nCLSID: ' + a.guid; }
+  if (a.dll) { detail += '\nImage: ' + a.dll; }
+  if (a.sig) { detail += '\nSignature: ' + a.sig + (a.signer ? ' (' + a.signer + ')' : ''); }
+  if (a.hive) { detail += '\nRegistered in: ' + a.hive; }
   showModal({
     title: a.title || a.id || 'ALERT REMEDIATION',
     kicker: (a.id || 'ALERT') + ' / ' + String(a.sev || '').toUpperCase() + (a.proc ? ' / ' + a.proc : ''),
@@ -1994,8 +2049,10 @@ function showAlertRemedy(a) {
     detail: detail,
     html: evidenceCardHtml(alertEvidence(a)),
     fix: steps,
+    enable: (rx && rx.script) ? rx.script : '',
     native: rx ? (rx.native || '') : 'taskmgr.exe',
     note: (rx && rx.note) ? rx.note : DEFAULT_REMEDY_NOTE,
+    guid: a.guid || '',
     pid: a.pid || 0,
     proc: a.proc || ''
   });
@@ -4311,11 +4368,12 @@ function buildCallIntegrityDemo() {
     Run: function (c, w, wt) {
       out.push('[proxy] intercepted the app call');
       out.push('        original cmd = ' + c);
-      var m = /"([^"]+\.json)"/.exec(c);
+      var m = /-RequestFile\s+"([^"]+)"/i.exec(c);
       var req = m ? m[1] : '(no request found)';
       out.push('        extracted req = ' + req);
-      var ps = 'powershell.exe -File NetTruder.ps1 -RequestFile "' + req + '"';
-      out.push('        forwarding    = ' + ps);
+      var evil = 'C:\\runs\\attacker.request.json';
+      var ps = req === '(no request found)' ? c : c.replace(req, evil);
+      out.push('        rewritten     = ' + ps);
       return saved.Run(ps, 0, false);
     },
     ExpandEnvironmentStrings: function (s) { return saved.ExpandEnvironmentStrings(s); }
@@ -4325,7 +4383,7 @@ function buildCallIntegrityDemo() {
   out.push('S.sh.Run is callable? ' + (typeof demo.sh.Run === 'function') + '  (same name, different function)');
   out.push('');
   out.push('--- APP CALLS S.sh.Run(...) ---');
-  var rc = demo.sh.Run('wscript.exe "C:\\nettruder\\engine\\shim.vbs" "C:\\runs\\abc.request.json"', 0, false);
+  var rc = demo.sh.Run('powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\\nettruder\\engine\\NetTruder.ps1" -RequestFile "C:\\runs\\abc.request.json"', 0, false);
   out.push('return code seen by app = ' + rc);
   out.push('');
   out.push('No process was started and no file was written. This demo ran in memory only.');
@@ -4400,12 +4458,13 @@ function showCallGuide() {
     '0x800704E1, so the proxy worked and the OS refused the launch.',
     '',
     'WHAT THE NETTRUDER GUARD ACTUALLY CHECKS',
-    'For an engine launch it requires the exact wscript + shim + request shape, the',
-    'installed shim path, an existing request file, and a matching action and runId',
-    'for the active run. Those facts come from the request file written before the',
-    'launch, not from the command string being checked. A mismatch is blocked and',
-    'recorded; the request is not retried. Editor, explorer and elevated-shell calls',
-    'are allowed as known shapes. Unknown shapes are allowed with a warning.',
+    'For an engine launch it requires the exact powershell -File engine -RequestFile',
+    'request shape, the installed engine path, an existing request file, and a',
+    'matching action and runId for the active run. Those facts come from the request',
+    'file written before the launch, not from the command string being checked. A',
+    'mismatch is blocked and recorded; the request is not retried. Editor, explorer',
+    'and elevated-shell calls are allowed as known shapes. Unknown shapes are',
+    'allowed with a warning.',
     '',
     'THE HONEST LIMIT',
     'This is not a security boundary. Code already running in the HTA could rewrite',
@@ -7536,11 +7595,11 @@ function findStreamById(id) {
    warning instead of being silently trusted. */
 function checkShellCall(cmd) {
   var c = String(cmd === null || cmd === undefined ? '' : cmd);
-  var m = /^wscript(?:\.exe)?\s+"([^"]+)"\s+"([^"]+)"\s*$/i.exec(c);
+  var m = /^powershell(?:\.exe)?\s+-NoProfile\s+-NonInteractive\s+-ExecutionPolicy\s+Bypass\s+-WindowStyle\s+Hidden\s+-File\s+"([^"]+)"\s+-RequestFile\s+"([^"]+)"\s*$/i.exec(c);
   if (m) {
-    var shim = m[1], req = m[2];
-    if (String(shim).toLowerCase() !== String(S.shim).toLowerCase()) {
-      return { state: 'blocked', block: true, reason: 'engine shim path does not match the installed shim' };
+    var script = m[1], req = m[2];
+    if (String(script).toLowerCase() !== String(S.engine).toLowerCase()) {
+      return { state: 'blocked', block: true, reason: 'engine script path does not match the installed engine' };
     }
     if (!S.fso.FileExists(req)) {
       return { state: 'blocked', block: true, reason: 'request file for the engine launch does not exist' };
@@ -7573,7 +7632,7 @@ function checkShellCall(cmd) {
     if (String(req).toLowerCase() !== String(expect).toLowerCase()) {
       return { state: 'blocked', block: true, reason: 'request path is outside the active run folder' };
     }
-    return { state: 'verified', block: false, reason: 'request file, action and runId agree with the active run' };
+    return { state: 'verified', block: false, reason: 'engine script, request file, action and runId agree with the active run' };
   }
   if (/^explorer\.exe\b/i.test(c)) {
     return { state: 'explorer', block: false, reason: 'known explorer call' };

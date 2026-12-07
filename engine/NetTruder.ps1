@@ -15,7 +15,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('status', 'probe', 'rules', 'scan', 'watch', 'block', 'unblock', 'release', 'expire', 'shell', 'processes', 'kill', 'identity', 'research', 'webscan', 'codeaudit', 'coderead', 'codewrite', 'flow', 'investigate', 'netinv', 'triage', 'av', 'datacheck', 'datapurge', 'pslog', 'claimcheck')]
+    [ValidateSet('status', 'probe', 'rules', 'scan', 'watch', 'block', 'unblock', 'release', 'expire', 'shell', 'processes', 'kill', 'identity', 'research', 'webscan', 'codeaudit', 'coderead', 'codewrite', 'flow', 'investigate', 'netinv', 'triage', 'av', 'datacheck', 'datapurge', 'pslog', 'claimcheck', 'comcheck')]
     [string]$Action = 'status',
 
     [string]$RequestFile = '',
@@ -36,6 +36,7 @@ param(
     [string]$Url = '',
     [string]$Path = '',
     [string]$Query = '',
+    [string]$Guid = '',
     [string]$Description = '',
     [switch]$DeepReview,
     [string]$ItemId = '',
@@ -77,6 +78,7 @@ if (-not [string]::IsNullOrWhiteSpace($RequestFile) -and (Test-Path -LiteralPath
         if ($null -ne $req.url) { $Url = [string]$req.url }
         if ($null -ne $req.path) { $Path = [string]$req.path }
         if ($null -ne $req.query) { $Query = [string]$req.query }
+        if ($null -ne $req.guid) { $Guid = [string]$req.guid }
         if ($null -ne $req.description) { $Description = [string]$req.description }
         if ($null -ne $req.deepReview) { $DeepReview = [bool]$req.deepReview }
         if ($null -ne $req.itemId) { $ItemId = [string]$req.itemId }
@@ -96,7 +98,7 @@ if (-not [string]::IsNullOrWhiteSpace($RequestFile) -and (Test-Path -LiteralPath
         Remove-Item -LiteralPath $RequestFile -Force -ErrorAction SilentlyContinue
     } catch { }
 }
-$allowedActions = @('status', 'probe', 'rules', 'scan', 'watch', 'block', 'unblock', 'release', 'expire', 'shell', 'processes', 'kill', 'identity', 'research', 'webscan', 'codeaudit', 'coderead', 'codewrite', 'flow', 'investigate', 'netinv', 'triage', 'av', 'datacheck', 'datapurge', 'pslog', 'claimcheck')
+$allowedActions = @('status', 'probe', 'rules', 'scan', 'watch', 'block', 'unblock', 'release', 'expire', 'shell', 'processes', 'kill', 'identity', 'research', 'webscan', 'codeaudit', 'coderead', 'codewrite', 'flow', 'investigate', 'netinv', 'triage', 'av', 'datacheck', 'datapurge', 'pslog', 'claimcheck', 'comcheck')
 if ($allowedActions -notcontains $Action) { $Action = 'status' }
 
 $ErrorActionPreference = 'Continue'
@@ -552,18 +554,225 @@ function Get-ProcName {
     return $name
 }
 
+function Get-GuidFromText {
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return '' }
+    $m = [regex]::Match($Text, '(?i)\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}')
+    if ($m.Success) { return $m.Value.ToUpperInvariant() }
+    $m = [regex]::Match($Text, '(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b')
+    if ($m.Success) { return ('{' + $m.Value.ToUpperInvariant() + '}') }
+    return ''
+}
+
+# COM server values are often quoted and may carry arguments. Return the image
+# path only, with environment variables expanded, so it can be hashed or signed.
+function Get-ComImagePath {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return '' }
+    $v = $Value.Trim()
+    if ($v.StartsWith('"')) {
+        $end = $v.IndexOf('"', 1)
+        if ($end -gt 1) { $v = $v.Substring(1, $end - 1) }
+    } else {
+        $m = [regex]::Match($v, '(?i)^(.+?\.(?:exe|dll))(?=\s|,|$)')
+        if ($m.Success) { $v = $m.Groups[1].Value } else { $v = ($v -split '\s+')[0] }
+    }
+    return [Environment]::ExpandEnvironmentVariables($v)
+}
+
+# Resolve a CLSID the way the COM runtime does for the current user, then report
+# the image path and Authenticode status. Read-only: it never loads the object
+# and never changes the registry.
+function Resolve-ComLaunch {
+    param([string]$Clsid)
+    $guid = Get-GuidFromText $Clsid
+    if (-not $guid) { return $null }
+    $servers = @()
+    $roots = @(
+        [pscustomobject]@{ hive = 'HKCU'; path = ('Registry::HKEY_CURRENT_USER\Software\Classes\CLSID\' + $guid) },
+        [pscustomobject]@{ hive = 'HKLM'; path = ('Registry::HKEY_LOCAL_MACHINE\Software\Classes\CLSID\' + $guid) },
+        [pscustomobject]@{ hive = 'HKLM-Wow64'; path = ('Registry::HKEY_LOCAL_MACHINE\Software\Wow6432Node\Classes\CLSID\' + $guid) }
+    )
+    foreach ($root in $roots) {
+        foreach ($kind in @('InprocServer32', 'LocalServer32')) {
+            $key = $root.path + '\' + $kind
+            if (-not (Test-Path -LiteralPath $key)) { continue }
+            $raw = ''
+            try {
+                $item = Get-Item -LiteralPath $key -ErrorAction Stop
+                $raw = [string]$item.GetValue('', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            } catch { }
+            $img = Get-ComImagePath $raw
+            $exists = $false
+            if ($img) { try { $exists = Test-Path -LiteralPath $img -PathType Leaf } catch { } }
+            $sig = 'Not checked'
+            $signer = ''
+            $sigOk = $false
+            if ($exists) {
+                try {
+                    $s = Get-AuthenticodeSignature -LiteralPath $img -ErrorAction Stop
+                    $sig = [string]$s.Status
+                    if ($s.SignerCertificate) { $signer = [string]$s.SignerCertificate.Subject }
+                    $sigOk = ($sig -eq 'Valid')
+                } catch { $sig = 'Unreadable' }
+            } elseif ($img) { $sig = 'File missing' }
+            $servers += [pscustomobject]@{
+                hive = $root.hive
+                kind = $kind
+                key = ($key -replace '^Registry::HKEY_CURRENT_USER', 'HKCU' -replace '^Registry::HKEY_LOCAL_MACHINE', 'HKLM')
+                raw = $raw
+                path = $img
+                exists = $exists
+                signature = $sig
+                signer = $signer
+                signedOk = $sigOk
+            }
+        }
+    }
+
+    $sev = 'med'
+    if ($servers.Count -eq 0) {
+        $verdict = 'CLSID is not registered under HKCU or HKLM. The launch cannot create the object, so either the key was already removed or the GUID is being probed.'
+    } elseif (@($servers | Where-Object { -not $_.exists -or -not $_.signedOk }).Count -gt 0) {
+        $sev = 'high'
+        $verdict = 'Registered, but at least one image is missing, unsigned or has an invalid signature. Treat the host as suspicious until the object is identified.'
+    } else {
+        $verdict = 'Registered and every image is signed. A valid signature proves the file is intact and names a publisher; it does not prove this CLSID is approved or expected.'
+    }
+    $ms = @($servers | Where-Object { $_.signedOk -and $_.signer -match '(?i)Microsoft' })
+    if ($ms.Count -gt 0) { $verdict = $verdict + ' At least one image carries a Microsoft signature, so start from "inbox component used oddly" rather than "malware file".' }
+
+    return [pscustomobject]@{
+        guid = $guid
+        found = ($servers.Count -gt 0)
+        servers = @($servers)
+        sev = $sev
+        verdict = $verdict
+    }
+}
+
+# Build the alert fields for a launch exactly like "xwizard.exe RunWizard {GUID}".
+# Kept separate from the monitor so it can be tested without starting a process.
+function Get-XwizardLaunchAlert {
+    param([string]$CommandLine, [int]$ProcId = 0)
+    $guid = Get-GuidFromText $CommandLine
+    if (-not $guid) { return $null }
+    $res = Resolve-ComLaunch -Clsid $guid
+    $path = ''; $sig = 'not resolved'; $signer = ''; $hive = ''; $sev = 'med'
+    if ($res -and @($res.servers).Count -gt 0) {
+        $first = @($res.servers)[0]
+        $path = [string]$first.path
+        $sig = [string]$first.signature
+        $signer = [string]$first.signer
+        $hive = [string]$first.hive
+        $sev = [string]$res.sev
+    }
+    $detail = ('xwizard.exe was started with a COM wizard GUID. Resolved CLSID {0}. Image: {1}. Signature: {2}{3}. The host is signed Microsoft code; the registered object is the thing to review. Command line: {4}' -f $guid, $(if ($path) { $path } else { 'not registered / not found' }), $sig, $(if ($signer) { ' (' + $signer + ')' } else { '' }), $(if ($CommandLine) { $CommandLine } else { 'not readable; enable 4688 command-line auditing.' }))
+    return [pscustomobject]@{
+        sev = $sev
+        title = ("COM wizard launch: {0}" -f $guid)
+        detail = $detail
+        guid = $guid
+        dll = $path
+        sig = $sig
+        signer = $signer
+        hive = $hive
+        pid = $ProcId
+    }
+}
+
+function Invoke-ComCheck {
+    param([string]$Guid)
+    $g = Get-GuidFromText $Guid
+    if (-not $g) {
+        Write-Evt 'log' 'err' 'No CLSID supplied. Pass a GUID such as {00000000-0000-0000-0000-000000000000}.'
+        Write-Evt 'done' 'err' 'CLSID check needs a GUID.' @{ phase = 'comcheck' }
+        return
+    }
+    $res = Resolve-ComLaunch -Clsid $g
+    Write-Evt 'log' 'ok' ("CLSID check - {0} - read-only, the object is not loaded" -f $g)
+    if (-not $res -or -not $res.found) {
+        Write-Evt 'log' 'warn' 'CLSID is not registered under HKCU or HKLM.'
+    } else {
+        foreach ($s in @($res.servers)) {
+            Write-Evt 'log' 'info' ("{0} {1} -> {2} [{3}]{4}" -f $s.hive, $s.kind, $(if ($s.path) { $s.path } else { '(no image path)' }), $s.signature, $(if ($s.signer) { ' / ' + $s.signer } else { '' }))
+            Write-Evt 'comcheck' 'info' '' $s
+        }
+        Write-Evt 'log' $(if ($res.sev -eq 'high') { 'warn' } else { 'ok' }) $res.verdict
+    }
+    Write-Audit 'comcheck' ("CLSID check {0}" -f $g) @{ guid = $g; found = [bool]$res.found; sev = [string]$res.sev }
+    Write-Evt 'done' 'ok' ("CLSID check complete - {0}" -f $g) @{ phase = 'comcheck'; guid = $g; found = [bool]$res.found; sev = [string]$res.sev }
+}
+
 function Get-AlertRemedy {
     param(
         [string]$Id,
         [string]$Proc = '',
         [string]$Ip = '',
         [string]$Ports = '',
-        [string[]]$Hosts = @()
+        [string[]]$Hosts = @(),
+        [string]$Guid = '',
+        [string]$Dll = '',
+        [string]$Sig = '',
+        [string]$Signer = '',
+        [string]$Hive = ''
     )
     $steps = @()
     $native = 'taskmgr.exe'
     $title = 'Triage the alert'
+    $hardenScript = ''
     switch -Wildcard ($Id) {
+        'XWIZARD_*' {
+            $title = 'COM wizard launch (xwizard RunWizard)'
+            $g = if ($Guid) { $Guid } else { '{GUID from the command line}' }
+            $gf = ($g -replace '[^0-9A-Fa-f-]', '')
+            $img = if ($Dll) { $Dll } else { '<resolved image path>' }
+            $hive = if ($Hive) { $Hive } else { 'HKLM or HKCU' }
+            $sigText = if ($Sig) { $Sig } else { 'not read yet' }
+            if ($Signer) { $sigText = $sigText + ' / ' + $Signer }
+            $hivePath = 'HKLM\Software\Classes\CLSID'
+            if ($Hive -eq 'HKCU') { $hivePath = 'HKCU\Software\Classes\CLSID' }
+            elseif ($Hive -eq 'HKLM-Wow64') { $hivePath = 'HKLM\Software\Wow6432Node\Classes\CLSID' }
+            $regKey = $hivePath + '\' + $g
+            $steps = @(
+                ('xwizard.exe is a signed Microsoft wizard host; it is only the loader. The object it instantiates is CLSID {0} in {1}. Review that object, not the host binary.' -f $g, $hive),
+                ('Resolve it read-only: reg.exe query "{0}" /s and reg.exe query "HKCR\CLSID\{1}" /s. This alert resolved {2}.' -f $regKey, $g, $img),
+                ('Check the image yourself: Get-AuthenticodeSignature -LiteralPath "{0}" | Format-List Status,StatusMessage,SignerCertificate. Recorded status: {1}.' -f $img, $sigText),
+                'Contain first. Disconnect the adapter or isolate the host at the switch, then preserve the command line, the image hash and a key export before you change anything.',
+                ('If the registration is not approved, export and remove only that CLSID key as an administrator: reg.exe export "{0}" "%TEMP%\clsid-{1}.reg" /y, then reg.exe delete "{0}" /f. Do not delete the merged HKCR view: a per-user key under HKCU\Software\Classes\CLSID keeps shadowing it.' -f $regKey, $gf),
+                'Enable application control so the next load fails closed: Windows Security > App & browser control (Smart App Control and Exploit protection), or deploy a WDAC or AppLocker policy that allows only signed, approved images. Do not disable Defender or the firewall to test it.',
+                'Re-run the same read-only query. If the key reappears, another process, installer or policy is recreating it; inspect the parent process and scheduled tasks before removing it again.'
+            )
+            $native = 'regedit.exe'
+            $hardenScript = @'
+$g = '__GUID__'
+$base = '__HIVEPATH__\__GUID__'
+"key: $base"
+foreach ($s in 'InprocServer32','LocalServer32') {
+  $k = "Registry::$base\$s"
+  if (Test-Path -LiteralPath $k) {
+    $raw = [string](Get-Item -LiteralPath $k).GetValue('')
+    $img = $raw.Trim()
+    if ($img.StartsWith('"')) { $img = $img.Substring(1, $img.IndexOf('"', 1) - 1) }
+    else { $m = [regex]::Match($img, '(?i)^(.+?\.(?:exe|dll))(?=\s|,|$)'); if ($m.Success) { $img = $m.Groups[1].Value } }
+    $img = [Environment]::ExpandEnvironmentVariables($img)
+    "== $s"
+    "   raw : $raw"
+    if ($img) {
+      "   img : $img"
+      "   exists: " + (Test-Path -LiteralPath $img)
+      Get-AuthenticodeSignature -LiteralPath $img -ErrorAction SilentlyContinue |
+        Format-List Status,StatusMessage,SignerCertificate
+    }
+  }
+}
+# Only if the CLSID is not approved, and only after the host is contained:
+# reg.exe export "__REGKEY__" "$env:TEMP\clsid-__GUID__.reg" /y
+# reg.exe delete "__REGKEY__" /f
+# Then enable app control in Windows Security > App & browser control.
+'@
+            $hardenScript = $hardenScript.Replace('__REGKEY__', $regKey).Replace('__HIVEPATH__', $hivePath).Replace('__GUID__', $g)
+        }
         'LATERAL_FANOUT' {
             $title = 'Possible lateral movement or worm-like spread'
             $steps = @(
@@ -638,6 +847,7 @@ function Get-AlertRemedy {
         title = $title
         steps = @($steps)
         native = $native
+        script = $hardenScript
         note = 'NetTruder offers enable, harden, inspect, copy and native-UI actions. It never offers to turn a security control off.'
     }
 }
@@ -646,7 +856,8 @@ function New-Alert {
     param(
         [string]$Id, [string]$Sev, [string]$Title, [string]$Detail,
         [string]$Ip = '', [string]$Proc = '', [int]$ProcId = 0, [int]$CooldownSec = 300,
-        [string[]]$Hosts = @(), [string]$Ports = '', $Remedy = $null
+        [string[]]$Hosts = @(), [string]$Ports = '', $Remedy = $null,
+        [string]$Guid = '', [string]$Dll = '', [string]$Sig = '', [string]$Signer = '', [string]$Hive = ''
     )
     $key = "$Id|$Ip|$Proc"
     $now = Get-Date
@@ -655,16 +866,18 @@ function New-Alert {
     }
     $script:Cooldown[$key] = $now
     if ($null -eq $Remedy) {
-        $Remedy = Get-AlertRemedy -Id $Id -Proc $Proc -Ip $Ip -Ports $Ports -Hosts $Hosts
+        $Remedy = Get-AlertRemedy -Id $Id -Proc $Proc -Ip $Ip -Ports $Ports -Hosts $Hosts -Guid $Guid -Dll $Dll -Sig $Sig -Signer $Signer -Hive $Hive
     }
     Write-Evt 'alert' 'warn' $Title @{
         id = $Id; sev = $Sev; title = $Title; detail = $Detail
         ip = $Ip; proc = $Proc; pid = $ProcId
         hosts = @($Hosts); ports = $Ports; remedy = $Remedy
+        guid = $Guid; dll = $Dll; sig = $Sig; signer = $Signer; hive = $Hive
     }
     Write-Audit 'alert' $Title @{
         id = $Id; sev = $Sev; ip = $Ip; proc = $Proc; pid = $ProcId
         detail = $Detail; hosts = @($Hosts); ports = $Ports
+        guid = $Guid; dll = $Dll; sig = $Sig; signer = $Signer; hive = $Hive
     }
     if ($AutoBlock -and $Sev -eq 'high' -and -not [string]::IsNullOrWhiteSpace($Ip) -and -not (Test-PrivateIp $Ip)) {
         Invoke-Block -Ip $Ip -Minutes $DurationMin -Reason ('auto:' + $Id) -Silent
@@ -710,6 +923,7 @@ function Invoke-Watch {
     $procFan = @{}
     $procPorts = @{}
     $pname = @{}
+    $xwSeen = @{}
     $started = Get-Date
 
     try {
@@ -725,6 +939,29 @@ function Invoke-Watch {
             }
 
             $now = Get-Date
+
+            # --- COM wizard host: xwizard.exe RunWizard {GUID} ---
+            # xwizard is a signed Microsoft LOLBin (T1218 proxy execution). The
+            # command line names a COM object; the object, not the host, is the
+            # artifact to resolve. This is read-only: the object is never loaded.
+            $xwLive = @{}
+            try {
+                foreach ($xp in @(Get-Process -Name 'xwizard' -ErrorAction SilentlyContinue)) {
+                    $xwLive[$xp.Id] = $true
+                    if ($xwSeen.ContainsKey($xp.Id)) { continue }
+                    $xwSeen[$xp.Id] = $true
+                    $xcmd = ''
+                    try {
+                        $xc = Get-CimInstance Win32_Process -Filter ("ProcessId=" + $xp.Id) -ErrorAction Stop
+                        if ($xc) { $xcmd = [string]$xc.CommandLine }
+                    } catch { }
+                    $la = Get-XwizardLaunchAlert -CommandLine $xcmd -ProcId $xp.Id
+                    if (-not $la) { continue }
+                    New-Alert -Id 'XWIZARD_COM_LAUNCH' -Sev $la.sev -Title $la.title -Detail $la.detail -Proc 'xwizard' -ProcId $la.pid -CooldownSec 900 -Guid $la.guid -Dll $la.dll -Sig $la.sig -Signer $la.signer -Hive $la.hive
+                }
+            } catch { }
+            foreach ($xk in @($xwSeen.Keys)) { if (-not $xwLive.ContainsKey($xk)) { [void]$xwSeen.Remove($xk) } }
+
             foreach ($c in $conns) {
                 $state = [string]$c.State
                 $lp = [int]$c.LocalPort
@@ -769,7 +1006,15 @@ function Invoke-Watch {
                         $detail = [string]$er.why
                         if ($cmdline) { $detail = $detail + ' Command line: ' + $cmdline }
                         else { $detail = $detail + ' Command line not readable for this process; enable 4688 command-line auditing.' }
-                        New-Alert -Id ('EGRESS_' + $pnl.ToUpperInvariant()) -Sev ([string]$er.sev) -Title ("Admin tool egress: {0} -> {1}:{2}" -f $pn, $ra, $rp) -Detail $detail -Ip $ra -Proc $pn -ProcId $opid -CooldownSec 600
+                        $eg = ''; $edll = ''; $esig = ''; $esigner = ''; $ehive = ''
+                        if ($pnl -eq 'xwizard') {
+                            $el = Get-XwizardLaunchAlert -CommandLine $cmdline -ProcId $opid
+                            if ($el) {
+                                $eg = $el.guid; $edll = $el.dll; $esig = $el.sig; $esigner = $el.signer; $ehive = $el.hive
+                                $detail = $detail + (' Resolved CLSID {0} -> {1} ({2}).' -f $eg, $(if ($edll) { $edll } else { 'not registered' }), $esig)
+                            }
+                        }
+                        New-Alert -Id ('EGRESS_' + $pnl.ToUpperInvariant()) -Sev ([string]$er.sev) -Title ("Admin tool egress: {0} -> {1}:{2}" -f $pn, $ra, $rp) -Detail $detail -Ip $ra -Proc $pn -ProcId $opid -CooldownSec 600 -Guid $eg -Dll $edll -Sig $esig -Signer $esigner -Hive $ehive
                     }
                 }
 
@@ -5830,6 +6075,7 @@ switch ($Action) {
     'processes' { Invoke-Processes }
     'identity' { Invoke-Identity }
     'kill' { Invoke-Kill -ProcId $ProcId }
+    'comcheck' { Invoke-ComCheck -Guid $Guid }
     'research' { Invoke-Research }
     'webscan' { Invoke-WebScan }
     'codeaudit' { Invoke-CodeAudit }

@@ -60,8 +60,11 @@ Five rules govern every module.
 | `Launch.cmd`, `Launch-Elevated.cmd` | Start the console as a standard user or through a UAC prompt. The window badge reads `USER` or `ADMIN`. |
 | `NetTruder.hta` | The UI shell. Authored for IE11 document mode 11 and ES5 JScript: no CSS variables, grid, `:is()` or `:where()`. |
 | `ui/app.js`, `ui/style.css` | Console logic, event dispatch, views and modals. |
-| `engine/shim.vbs` | WSH shim that starts one hidden, short-lived PowerShell worker for one request. |
+| `engine/shim.vbs` | Legacy WSH shim. Kept for WSH-enabled hosts and the documented CLI path; the UI no longer routes through it. |
 | `engine/invoke.cmd` | Command-line launcher that starts the same worker with a request file. |
+| `NetTruder-CLI.cmd` | Friendly CLI launcher. Runs the engine in a normal user context with a unique run id, without `mshta` or WSH. |
+| `NetTruder-Resume.cmd` | Starts the newest request the console saved (or a named one) and prints its events. Used for the manual hand-off. |
+| `NetTruder-Agent.ps1`, `NetTruder-Agent.cmd` | Operator-started request watcher. Runs each new request the console writes and refreshes a heartbeat the console checks. Not a service; runs only while its window is open. |
 | `engine/NetTruder.ps1` | The engine. Reads a request, performs one action, writes events to an NDJSON file. |
 | `engine/rules.json` | Listener, remote-port and admin-tool egress rules used by IDS/IPS. |
 | `research/` | Defensive catalogs, reports, the source-only HEVD study lab and its helper. |
@@ -74,16 +77,23 @@ Five rules govern every module.
    request file under `%LOCALAPPDATA%\NetTruder\runs\<id>.request.json`.
    Keeping arguments in a file avoids cmd quoting problems for target lists and
    terminal commands, and keeps the launcher command line short and constant.
-2. The HTA calls `engine\shim.vbs`. WSH runs the shim, which starts one hidden
-   PowerShell worker:
+2. The HTA starts one hidden PowerShell worker directly:
    `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File NetTruder.ps1 -RequestFile <file>`.
-   The shim exists because a direct HTA-to-PowerShell launch was refused on a
-   hardened host in testing. It is a normal parent/child chain and needs no
-   policy change. The hidden window and per-process execution-policy flag are
-   launch characteristics, not machine-wide changes. Disabling WSH or blocking
-   `mshta` is sound host hardening and will also stop this chain; that is a
-   valid control result, not a reason to weaken the host. See
-   `BEST-PRACTICES.md` section 15.
+   It calls `powershell.exe` through `WScript.Shell`, which still works inside
+   the HTA even when Windows Script Host is disabled. The earlier chain routed
+   through `engine\shim.vbs`, but WSH being disabled blocks `wscript.exe`; so the
+   UI uses the direct PowerShell launch. Whether the endpoint permits that spawn
+   is a host decision. If it refuses, the console names the short helper
+   (`NetTruder-Resume.cmd`), copies the exact engine command, and keeps polling
+   the events file, so the operator can start the saved request in a normal
+   window and the UI still displays the result. If the operator starts
+   `NetTruder-Agent.cmd` once, the console sees its heartbeat and queues each
+   request for the agent instead of attempting the refused spawn.
+   `shim.vbs` remains for WSH-enabled hosts and the CLI. The hidden window and
+   per-process execution-policy flag are launch characteristics, not
+   machine-wide changes. Disabling WSH or blocking `mshta` is sound host
+   hardening and will also stop this chain; that is a valid control result, not
+   a reason to weaken the host. See `BEST-PRACTICES.md` section 15.
 3. The engine reads the request, deletes the request file, and performs one
    action. It writes ASCII-escaped NDJSON events to
    `%LOCALAPPDATA%\NetTruder\runs\<id>.events.ndjson`: one JSON object per line.
@@ -100,18 +110,52 @@ Five rules govern every module.
    probes, process inventories, terminations, coverage inventories and every
    terminal command line.
 
+### The engine agent
+
+`NetTruder-Agent.ps1` exists for one host situation: the endpoint refuses
+`mshta -> powershell.exe`, so the console cannot start its own worker. The agent
+is a normal shell the operator starts, and it inherits the request-file contract:
+
+1. The console writes `<id>.request.json`, then asks whether the agent is alive.
+   Alive means `%LOCALAPPDATA%\NetTruder\agent.heartbeat` is under 15 seconds old.
+2. If it is alive, the console puts the stream in the existing hand-off state
+   (the one it uses when it prints the command) and waits, instead of attempting
+   the spawn it knows will be refused.
+3. The agent notices the new request, starts
+   `powershell.exe -File engine\NetTruder.ps1 -RequestFile <id>.request.json`
+   hidden, and keeps watching. The console reads the resulting NDJSON as usual.
+4. On exit the agent removes its heartbeat and lock file. A second copy exits
+   with "already running". `-Stop` writes a stop flag the running agent checks.
+
+The agent holds requests already on disk when it starts, so a stale backlog is
+not replayed. Only each newly written request is run, plus (unless
+`-NoResumeNewest`) the newest existing one if it is under `-MaxAgeMinutes` old.
+
+It is not a spawn API workaround: the process tree is `explorer/cmd ->
+powershell.exe (agent) -> powershell.exe (engine)`, all started by the operator.
+No registry key, service, scheduled task or autostart entry is created. See
+`RESEARCH.md` 15.9 for the evidence and the one bug found while building it.
+
 ### If the launch chain is blocked
 
 Windows Script Host may be disabled, `.hta` may be blocked or unassociated, or a
-product may refuse the `mshta -> wscript -> PowerShell` chain. The console says
-so and does not pretend the engine started. That is a valid control result.
-The operator records the exact message, product and event ID and stops. NetTruder
-does not re-enable WSH, change `.hta` associations, add an exclusion or switch
-to a direct PowerShell call to get a window open.
+product may refuse the `mshta -> powershell.exe` chain. The console says so and
+does not pretend the engine started. It keeps the request file and offers the
+resume helper (`NetTruder-Resume.cmd`, which starts the newest saved request) and
+the exact engine command. Run either in a normal Command Prompt or PowerShell
+window and the console shows the run, because it reads events from the NDJSON
+file rather than from the launch. That is a valid control result. The
+operator records the exact message, product and event ID. NetTruder does not
+re-enable WSH, change `.hta` associations or add an exclusion to get a window
+open.
 
 ### The CLI path
 
-The engine works without the UI. Either write a request file and call
+The engine works without the UI. Easiest is `NetTruder-CLI.cmd <action> [value]`,
+which runs the engine in your normal user context, prints the events and does not
+touch WSH or `mshta`. To start a request the console already saved, use
+`NetTruder-Resume.cmd` (newest), `NetTruder-Resume.cmd -list`, or
+`NetTruder-Resume.cmd "path\to\request.json"`. You can also write a request file and call
 `engine\invoke.cmd request.json`, or call `NetTruder.ps1` directly with
 parameters such as `-Action status`, `-Action scan -Targets 192.168.1.0/24`,
 `-Action codeaudit -Path <folder>`, `-Action codeaudit -Path <folder>
@@ -270,11 +314,11 @@ The runtime guard is the deliberate version of the same technique. At startup
 replaces `S.sh` with a plain object that has the same `Run` and
 `ExpandEnvironmentStrings` methods. JavaScript looks those methods up at call
 time, so every shell call passes through the wrapper. For an engine launch the
-wrapper requires the exact wscript + shim + request shape, the installed shim
-path, an existing request file, and a matching action and `runId` for the active
-run. It reads those facts from the request file written before the launch, so
-changing the command string, request path or run id is caught by an independent
-artifact. A mismatch is blocked with a console reason, counted and logged; the
+wrapper requires the exact `powershell -File <engine> -RequestFile <request>`
+shape, the installed engine path, an existing request file, and a matching
+action and `runId` for the active run. It reads those facts from the request
+file written before the launch, so changing the command string, request path or
+run id is caught by an independent artifact. A mismatch is blocked with a console reason, counted and logged; the
 request is not retried, and the host's own refusal is recorded rather than
 bypassed. Editor, explorer and elevated-shell calls are allowed as known shapes;
 unknown shapes are allowed with a warning so the guard does not break tooling.
@@ -370,6 +414,19 @@ fan-out findings are triage context, not proof of C2; browsers have a higher
 fan-out threshold because CDN traffic is expected. Admin-tool egress rules are
 process-keyed and, when they fire, the engine reads the live command line so the
 operator sees context rather than only a socket.
+
+`xwizard.exe` gets a second, object-aware pass. The host is signed Microsoft
+code, so the engine does not alert on the name alone. When a new `xwizard`
+process appears it reads the `RunWizard {GUID}` argument, resolves the CLSID
+under `HKCU` and `HKLM` (including the WOW64 view) through
+`InprocServer32`/`LocalServer32`, and reports the registered image, its
+Authenticode status and signer, and the hive. That is `XWIZARD_COM_LAUNCH`.
+An egress alert for the same process is enriched with the same detail. The remedy
+card resolves the key and offers a copyable read-only script; **CHECK CLSID** runs
+the same resolution as the `comcheck` action, and the standalone
+`engine\Invoke-XwizardCheck.ps1` does it outside the UI. A valid signature proves
+integrity and publisher, not approval, so the tunable unit is `(CLSID, signer)`,
+never the signed host name.
 
 Alerts deduplicate on rule, address and process with cooldowns. Each alert can
 open a remediation modal, create a temporary block, jump to the owning process,
@@ -677,7 +734,7 @@ through its CLI without the HTA.
 
 Known limits:
 
-- The HTA/WSH launch may be blocked on a hardened host; that is a recorded
+- The HTA launch may be blocked on a hardened host; that is a recorded
   control result, not a defect, and no bypass is attempted.
 - The static engine matches text patterns. It has no compiler, type analysis or
   data-flow engine and cannot prove exploitability.

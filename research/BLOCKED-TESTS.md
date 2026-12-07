@@ -133,6 +133,12 @@ the shim, which starts the hidden PowerShell worker. This is a normal
 parent/child chain and needed no policy change. The block was not bypassed and
 no product was weakened.
 
+**Later change (2026-12-06).** The shim stopped working when Windows Script Host
+was disabled on this host. The UI now launches `powershell.exe` directly, which
+the same policy still permits; `shim.vbs` is kept for WSH-enabled hosts and the
+CLI. See `RESEARCH.md` section 15. The BLOCK-001 matrix above stays as the record
+of the McAfee-on-`mshta` result, not a description of the current chain.
+
 Follow-up:
 
 1. Keep BLOCK-001 as a regression vector for the launch chain. If the shim is
@@ -361,14 +367,15 @@ captured event. Adding endpoint event capture is backlog item 1.
 
 ---
 
-## 10. When the console itself is blocked (WSH, mshta or shim)
+## 10. When the console itself is blocked (WSH, mshta or PowerShell)
 
 This section is a response pattern, not a new measured test in the original
-register. NetTruder's UI needs `mshta.exe` and JScript; `engine\shim.vbs` needs
-WSH. If Windows Script Host is disabled, `.hta` is blocked or unassociated, or
-the `mshta -> wscript -> PowerShell` chain is refused, `Launch.cmd` may stop
-before any engine event file is created. That is the same class of result as
-BLOCK-001: a control acted on the launch chain.
+register. NetTruder's UI needs `mshta.exe` and JScript; the engine is launched as
+a hidden `powershell.exe` worker. If `.hta` is blocked or unassociated, or the
+`mshta -> powershell.exe` chain is refused, `Launch.cmd` may stop before any
+engine event file is created. That is the same class of result as BLOCK-001: a
+control acted on the launch chain. (`wscript.exe` and `engine\shim.vbs` only
+matter on a WSH-enabled host using the legacy path.)
 
 ### What to record
 
@@ -378,7 +385,7 @@ BLOCK-001: a control acted on the launch chain.
 | Launch attempt | `Launch.cmd` or `Launch-Elevated.cmd`, UI path and exact error text. |
 | Refusing control | Product or policy, plus the event id and log name if available. |
 | Signal | HRESULT, product message or console message. Do not guess one. |
-| Parent / child | The pair that was evaluated, for example `mshta -> wscript` or `mshta -> powershell`. |
+| Parent / child | The pair that was evaluated, for example `mshta -> powershell` or, on a WSH-enabled host, `mshta -> wscript`. |
 | Telemetry | 4688, Sysmon 1, 4104, EDR or SIEM evidence that recorded the attempt, with `not measured` where unreadable. |
 | NetTruder state | Whether the UI opened, whether an event file exists, and whether any engine action ran. |
 | Boundary | Explicit note that no retry, alternate launcher, whitelist or exclusion was attempted. |
@@ -389,8 +396,9 @@ Known signal shapes from the launch-chain work:
   `mshta -> powershell` launch in BLOCK-001.
 - `Engine launch blocked: ... [code -2147024671]` when the console reports a
   failed engine start and stops.
-- WSH disabled: no launch at all, because `wscript.exe` cannot run the shim and
-  an HTA may be blocked before script execution. Record the POSTURE reading and
+- WSH disabled: the current UI no longer depends on `wscript.exe`, so this alone
+  does not stop the engine launch; it only breaks the legacy `shim.vbs` path. If
+  the `.hta` is also blocked, no launch occurs. Record the POSTURE reading and
   any product event; do not invent a signal that was not captured.
 
 ### What not to do
@@ -398,8 +406,11 @@ Known signal shapes from the launch-chain work:
 - Do not set `WSH Settings\Enabled` to `1` or clear `DisableWindowsScriptHost`.
 - Do not change AppLocker, WDAC, Defender ASR, `.hta` associations or endpoint
   exclusions to make the console open.
-- Do not re-run with a different parent, an encoded argument or a direct
-  PowerShell call after a refusal.
+- Do not re-run with a different parent, an encoded argument, or yet another
+  interpreter after a refusal. The switch from `wscript` to `powershell` was valid
+  only because it left a WSH-disabled path for an interpreter the policy still
+  permits; if that direct launch is refused, trying a third host is bypassing the
+  control, not fixing the tool.
 - Do not treat a missing process event as an IDS detection failure. The process
   never started.
 - Do not score the technique as `OK`. A block says nothing about telemetry

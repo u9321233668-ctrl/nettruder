@@ -64,7 +64,7 @@
     { "process": "cmstp.exe",     "ports": "80,443",          "sev": "med",  "why": "cmstp installing a profile and reaching the network." },
     { "process": "odbcconf.exe",  "ports": "80,443",          "sev": "med",  "why": "ODBC setup utility loading a DLL that talks to the network." },
     { "process": "verclsid.exe",  "ports": "80,443",          "sev": "med",  "why": "COM verification host with a network leg." },
-    { "process": "xwizard.exe",   "ports": "80,443",          "sev": "med",  "why": "Wizard host with a network leg." },
+    { "process": "xwizard.exe",   "ports": "80,443",          "sev": "med",  "why": "xwizard RunWizard {GUID} instantiates a registry-registered COM object. The signed host is only the loader; resolve the CLSID and check the object's image and signature." },
     { "process": "hh.exe",        "ports": "80,443",          "sev": "low",  "why": "Compiled help viewer reaching the network." },
     { "process": "control.exe",   "ports": "80,443",          "sev": "low",  "why": "Control panel applet with a network leg." },
     { "process": "wmic.exe",      "ports": "135,49152-65535", "sev": "med",  "why": "wmic toward a peer over RPC is the lateral-movement leg; correlate with 4688 on the target." }

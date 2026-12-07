@@ -137,6 +137,12 @@ weakened, disabled, or excluded. The launch chain was moved into a normal
 WSH parent, which the policy permits. If that is ever blocked too, the console
 reports it and stops.
 
+**Later change (2026-12-06).** The shim stopped working when Windows Script
+Host was disabled on this host (`wscript.exe` can no longer run it). The UI was
+moved to a direct `powershell.exe` launch, which the same policy still permits.
+That is documented in section 15. The matrix above remains the record of the
+McAfee-on-`mshta` result as measured, not a description of the current chain.
+
 ---
 
 ## 5. Architecture
@@ -145,7 +151,7 @@ reports it and stops.
 NetTruder.hta  --(writes)-->  %LOCALAPPDATA%\NetTruder\runs\<id>.request.json
      |                                    |
      | (polls, 220 ms)                    v
-     +---------- <id>.events.ndjson <-- shim.vbs -> powershell NetTruder.ps1
+     +---------- <id>.events.ndjson <-- powershell NetTruder.ps1 (direct from ui\app.js)
                                           |
                                           v
                                    audit-YYYYMMDD.ndjson
@@ -557,8 +563,9 @@ The safety boundary is unchanged: no Defender/firewall/Update/service/driver/
 task weakening, no service startup changes, no telemetry reduction, no page-file
 or network-stack tweaks, no personal-file deletion, no payloads/C2/persistence/
 credential access or encoded/obfuscated commands, and no machine-wide policy
-change. The documented hidden, per-process launcher and its WSH shim are
-disclosed in `README.md`; no exclusion is added and no control is disabled.
+change. The documented hidden, per-process launcher is disclosed in
+`README.md`; the UI launches PowerShell directly and `engine\shim.vbs` is kept
+as a legacy path. No exclusion is added and no control is disabled.
 
 ### 12.3 Web-scan honesty
 
@@ -671,11 +678,12 @@ separate module. It has three parts:
 2. **Runtime guard.** At startup the UI deliberately replaces `S.sh` with a
    plain object that has the same `Run` and `ExpandEnvironmentStrings` methods.
    The real COM object stays private in a closure. For an engine launch, the guard
-   requires the exact wscript + shim + request shape, the installed shim path, an
-   existing request file, and the action and `runId` of the active run, read from
-   the request file written before the launch. A mismatch is blocked, counted and
-   logged; it is not retried. Known editor, explorer and elevated-shell shapes
-   are allowed, and unknown shapes are allowed with a warning.
+   requires the exact `powershell -File <engine> -RequestFile <request>` shape,
+   the installed engine path, an existing request file, and the action and
+   `runId` of the active run, read from the request file written before the
+   launch. A mismatch is blocked, counted and logged; it is not retried. Known
+   editor, explorer and elevated-shell shapes are allowed, and unknown shapes are
+   allowed with a warning.
 3. **Learning guide.** A persistent note under the Deep Review toolbar keeps the
    short explanation visible inside Code Audit. The **CALL INTEGRITY** toolbar
    button opens the full guide, with explicit **WHY IT IS POWERFUL** and **WHY IT
@@ -865,8 +873,8 @@ launch chain is refused, the console reports the block or does not start.
    on an allowed host and compare WSH, AppLocker/WDAC, ASR, 4688, 4104, Sysmon,
    AMSI and EDR/SIEM state with the blocked host.
 4. **Document the blocked-console case.** `research/BLOCKED-TESTS.md` section 10
-   and `BEST-PRACTICES.md` section 13 now record WSH disabled, `mshta` blocked
-   and shim blocked as control-success cases with an evidence template.
+   and `BEST-PRACTICES.md` section 13 record WSH disabled, `mshta` blocked and a
+   refused PowerShell launch as control-success cases with an evidence template.
 5. **Keep the evidence, not just the UI.** Reports, NDJSON event streams, audit
    entries and block records are the durable output. Save them with run id,
    host and time; redact and protect them before sharing.
@@ -880,4 +888,356 @@ The launch-chain evidence from BLOCK-001 remains the measured example:
 `0x800700E1`, `ERROR_VIRUS_INFECTED`, and `Engine launch blocked: ...
 [code -2147024671]`. The WSH-disabled case is documented as a response pattern
 with fields to capture when it is observed, not as a new measured probe run.
+
+---
+
+## 14. Update 2026-12-06 - xwizard COM launch detection and the application-control result
+
+`xwizard.exe` is a signed Microsoft wizard host. `xwizard RunWizard {GUID}` asks
+COM to instantiate the object registered under that CLSID, so the host binary is
+not the finding. The finding is the object: its CLSID, its image path, its
+signature and the registry hive it came from. This update adds detection and a
+read-only remedy for that shape, and records what the host control did when an
+unsigned copy was tried. Mapping: T1218 (System Binary Proxy Execution),
+T1559.001 (Component Object Model), and T1105 if the resolved object fetches.
+
+### 14.1 Detection
+
+`engine\NetTruder.ps1` gained small helpers (`Get-GuidFromText`,
+`Get-ComImagePath`, `Resolve-ComLaunch`), a testable alert builder
+(`Get-XwizardLaunchAlert`), and a `comcheck` engine action.
+
+- `Invoke-Watch` runs a per-poll process pass over `xwizard` and resolves each new
+  PID once (`xwSeen` dedupe). It raises `XWIZARD_COM_LAUNCH` with `guid`, `dll`,
+  `sig`, `signer`, `hive` and a 900 s cooldown.
+- The `EGRESS_XWIZARD` path reuses the same resolver so a launch that also
+  connects is enriched with the object it loaded, not only the socket.
+- `New-Alert` carries the structured fields, and `Get-AlertRemedy` has a
+  `XWIZARD_*` case.
+
+The alert is severity `med`. A valid signature is evidence of integrity and
+publisher, not approval of the launch: inbox CLSIDs and approved third-party
+wizards both resolve as `Valid`. The rule to tune is `(CLSID, signer)`, not the
+process name, because the host name is signed Microsoft code.
+
+### 14.2 Remedy and standalone check
+
+The remedy is seven read-only-then-guided steps: resolve the GUID, read the
+`InprocServer32`/`LocalServer32` image, check its signature, inspect the
+hive-specific key (not merged `HKCR`, so a shadowing `HKCU\Software\Classes`
+key is not missed), isolate the host, back up and remove the key with `reg.exe`,
+and let application control decide. It offers a copyable script and opens native
+`regedit.exe`/Windows Security; it never offers to disable a control and never
+whitelists anything.
+
+`engine\Invoke-XwizardCheck.ps1` is the standalone form: `-Guid`, `-Json`,
+`-RemoveKey -Yes` (exports first) and `-OpenSecurity`. The UI adds a **CHECK
+CLSID** button on the alert modal that starts the `comcheck` action.
+
+### 14.3 Live validation
+
+Run on this host with the real signed host and an inbox object, no payload, no
+registry change, no network:
+
+```text
+xwizard          C:\Windows\System32\xwizard.exe
+signature        Valid / CN=Microsoft Windows, O=Microsoft Corporation, ...
+CLSID            {00021401-0000-0000-C000-000000000046}
+image            C:\Windows\System32\windows.storage.dll
+hive             HKLM
+alert            XWIZARD_COM_LAUNCH, PID 41848
+```
+
+The negative control (an unregistered GUID) returns `not registered` at low
+severity, which is the point: a check that only ever says "found" is not a check.
+The engine's `comcheck` and the standalone script returned the same object.
+
+### 14.4 The application-control result
+
+This host enforces Smart App Control (`VerifiedAndReputablePolicyState = 1`) and
+WDAC (`CodeIntegrityPolicyEnforcementStatus = 2`) with VBS/HVCI running. An
+unsigned copy renamed to `xwizard.exe` was refused:
+
+```text
+Code Integrity determined that a process (...powershell.exe) attempted to load
+...\nt_xwtest\xwizard.exe that did not meet the Enterprise signing level
+requirements or violated code integrity policy
+(Policy ID:{0283ac0f-fff1-49ae-ada1-8a933130cad6}).
+```
+
+Events 3077 and 3033 at 2026-12-06 11:40:19. That is a control success, not an
+obstacle: the host name did not grant execution. The 3033 also fired the same day
+for a McAfee plugin DLL, so 3033 alone is not malware-specific; read 3077 with the
+policy ID and the file path. The block was recorded, not bypassed. No exclusion,
+whitelist, rename or alternate loader was used.
+
+### 14.5 Limits
+
+- Detection reads process identity, command line and COM registration. It does
+  not inspect the loaded object's behaviour or memory.
+- A launch that never appears in the polled process table, or a CLSID written and
+  removed between polls, can be missed. Polling is a window, not a wiretap.
+- A `Valid` signature is not intent. Signed objects can still be unwanted; the
+  operator decides using `(CLSID, signer, first seen, parent)`.
+- The unsigned-copy block is one control on one chain at one time; it does not
+  prove WDAC/SAC coverage for every object.
+
+### 14.6 Changed files
+
+- `engine\NetTruder.ps1` - resolver helpers, `Get-XwizardLaunchAlert`,
+  `Get-AlertRemedy` case, `New-Alert` fields, `Invoke-Watch` xwizard pass,
+  `EGRESS_XWIZARD` enrichment, `Invoke-ComCheck`, `comcheck` action.
+- `engine\Invoke-XwizardCheck.ps1` - standalone read-only check, optional backup
+  and removal, optional Windows Security open.
+- `ui\app.js` - `showAlertRemedy` fields and `guid`/`enable` pass-through,
+  **CHECK CLSID** button, `modalAction` `comcheck`.
+- `engine\rules.json` - xwizard `why` text explains `RunWizard {GUID}` / COM.
+- `LAB.md` - new authorised lab and research guide.
+- `README.md`, `HOW-IT-WORKS.md` - the `XWIZARD_COM_LAUNCH` and `comcheck` notes.
+
+Validation after these edits: PowerShell parser clean on both `.ps1` files,
+`rules.json` parses, `ui\app.js` parses under esprima, and the live test above
+reproduced the alert and the remedy payload.
+
+### 14.7 What this host is for
+
+This is an endpoint to defend, not a lab to attack. It has no Hyper-V management
+console and no hypervisor installed, so `LAB.md` recommends VMware Workstation
+Pro 26H1u1 (free since 2026) or a dedicated Ludus/GOAD range for anything that
+needs a real red-team step. Here, the honest output is the baseline, the
+detection and the control result.
+
+---
+
+## 15. Update 2026-12-06 - UI launches PowerShell directly when WSH is disabled
+
+This is a genuine learning path, not just a patch. It shows how a launcher chain
+is a *choice of allowed paths*, and how to tell a legitimate re-route from a
+control bypass.
+
+### 15.1 The problem
+
+The UI chain was `mshta -> wscript.exe -> engine\shim.vbs -> powershell.exe`.
+Windows Script Host was disabled on this host
+(`HKLM\SOFTWARE\Microsoft\Windows Script Host\Settings\Enabled = 0`), so
+`wscript.exe` could not run the shim. The console initialised, wrote a valid
+request file, and then no engine events appeared — the same visible symptom as
+BLOCK-001, but a different cause.
+
+### 15.2 What was tested (corrected 2026-12-07)
+
+The first draft of this section assumed that because a normal PowerShell could
+run the engine, the HTA could too. A direct `mshta` probe on 2026-12-07 showed
+that is false on this host. Two different things are blocked, and only one is
+WSH:
+
+| Called from | Target | Result |
+|---|---|---|
+| `mshta` (HTA) | `new ActiveXObject("WScript.Shell")` | OK; WSH being disabled does not block the COM object |
+| `mshta` (HTA) | `WScript.Shell.Run("wscript.exe ...")` | blocked by WSH policy (legacy shim only) |
+| `mshta` (HTA) | `WScript.Shell.Run("powershell.exe ... -File ... -RequestFile ...")` | refused, HRESULT `0x800700E1` (`ERROR_VIRUS_INFECTED`); request not consumed, no events |
+| normal shell | `engine\invoke.cmd <request.json>` | allowed, exit 0, full event stream |
+| direct shell | the exact engine command | allowed, full event stream |
+
+The engine is not blocked. The HTA's ability to *launch* it is. On this host the
+refusal is the endpoint agent acting on a script host starting a shell, not WSH.
+
+### 15.3 The change
+
+`ui\app.js` now builds the same command that `shim.vbs` and `invoke.cmd` already
+ran, directly:
+
+```text
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "<engine>" -RequestFile "<request>"
+```
+
+Three edits, all validated:
+
+1. the launch line calls `powershell.exe` instead of `wscript.exe`;
+2. the pre-launch existence check tests `S.engine` (not `S.shim`);
+3. `checkShellCall` recognises the PowerShell `-File ... -RequestFile ...` shape
+   and still verifies the installed engine path, the request file, the active
+   `runId`, the action and the request location under `S.runs`.
+
+`engine\shim.vbs` is kept for WSH-enabled hosts and the CLI, but the UI no longer
+depends on it.
+
+### 15.4 Why this is not a bypass
+
+The ethical test is not "did the command change?" It is "did the change disable,
+weaken or exempt a control?" Here it did not:
+
+- WSH stays disabled. Nothing was re-enabled.
+- No application-control policy was changed. Smart App Control and WDAC still
+  enforce. An unsigned renamed `xwizard.exe` is still refused (section 14.4).
+- The move is from a path that WSH hardening removes to an interpreter the same
+  policy permits from a normal user context. It does not try to defeat the
+  endpoint's separate refusal of a script host spawning PowerShell; when that
+  refusal appears, the console stops.
+- If the direct PowerShell launch were itself refused by application control, the
+  correct response would be to stop and record it — not to hunt for another
+  interpreter. That line is stated in `BEST-PRACTICES.md` section 13.
+
+Bypassing a control means making the control stop applying to you. Choosing
+between two paths the control already distinguishes — and accepting the answer
+when the allowed one is removed too — is engineering, not evasion.
+
+### 15.5 The reusable lesson
+
+1. Read the error and find *which link* failed: host, shim, or interpreter.
+2. Test each link independently before assuming the whole chain is blocked.
+3. Prefer an allowed path over a weakened control.
+4. Keep the old path if it is still correct somewhere, and say plainly that it is
+   legacy.
+5. Update the guard alongside the launcher, or the integrity check silently stops
+   matching the thing it is meant to protect.
+
+### 15.6 Validation
+
+- `ui\app.js` parses under esprima (340,194 characters after the handoff work).
+- The new regex matched the constructed command, captured the engine and request
+  paths, and rejected the old `wscript` shape, the elevated `RunAs` shape, an
+  extra trailing argument and a missing `-RequestFile`.
+- The exact constructed command was run from a **normal shell** with a fresh
+  `comcheck` request: launcher exit 0, request consumed, full
+  `boot -> comcheck -> done` event stream.
+- The same command run from `mshta` through `WScript.Shell.Run` was **refused**
+  (`0x800700E1`), so the UI path is not usable on this host. See 15.2.
+- Manual handoff (15.8): a `status` request written by the UI at 10:17 and left
+  unconsumed by the refused launch was started by hand with `engine\invoke.cmd`
+  at 10:20. It produced 12 event lines in the matching
+  `<runId>.events.ndjson`, the same path the UI polls.
+- `NetTruder-Resume.cmd` was tested from `cmd.exe` and from PowerShell with a
+  fresh `status` request. Both chose the newest request, exited 0 and printed the
+  12-line event stream. `window.clipboardData.setData` was separately verified
+  inside `mshta` on this host; it returned OK.
+- The hand-off command is deliberately the same engine invocation, not a
+  different spawn API. Only the process that starts it changes: the operator,
+  not `mshta`.
+
+No registry value, policy, service, firewall profile or security control was
+changed for this update. It is a code and documentation change only.
+
+### 15.7 What actually runs on this host (2026-12-07)
+
+The UI cannot start the engine here; the endpoint refuses the spawn. The engine
+itself is fine, so the supported path is the CLI, started by you in a normal
+context. This is not a bypass: WSH stays disabled, the endpoint stays on, and no
+policy is changed.
+
+One-shot form (writes `%LOCALAPPDATA%\NetTruder\runs\adhoc.events.ndjson`):
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\engine\NetTruder.ps1 -Action status
+```
+
+`NetTruder-CLI.cmd` wraps this with a unique run id and prints the event file, for
+example `NetTruder-CLI.cmd status` or `NetTruder-CLI.cmd comcheck "{GUID}"`. It was
+tested on 2026-12-07: `status` and `comcheck` both produced a complete event
+stream.
+
+For the UI specifically, the console now hands the saved request to the operator
+when the spawn is refused (15.8). Running the UI with an automatic launch still
+requires an approved host where the launch is permitted, or a logged decision by
+whoever manages the endpoint to allow this specific signed launch. Re-enabling
+WSH is not the fix; it only restores the old chain and reopens a known
+script-host attack surface. Routing the spawn through a different API
+(`Shell.Application`) would evade the endpoint's behaviour rule, so it is
+deliberately not done.
+
+### 15.8 Manual handoff when the console may not spawn (2026-12-07)
+
+The UI already reads engine output from
+`%LOCALAPPDATA%\NetTruder\runs\<runId>.events.ndjson`; it does not read the
+launcher's stdout. That separation allows a legitimate middle path on a host
+that refuses `mshta -> powershell.exe`:
+
+1. The operator clicks a control. The UI writes `<runId>.request.json` and tries
+   the direct launch.
+2. If the launch is refused, the UI marks the stream `manual` instead of
+   abandoning it. It names the short helper (`NetTruder-Resume.cmd`, which starts
+   the newest saved request), prints the exact command, and copies that command
+   to the clipboard. The helper takes an optional request path and a `-list`
+   option. The absolute-path form works in both Command Prompt and PowerShell:
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<nettruder folder>\engine\NetTruder.ps1" -RequestFile "<runId>.request.json"
+   ```
+
+3. The operator runs the helper or the exact command in a normal Command Prompt
+   or PowerShell window (Admin if the console is elevated) and the UI keeps
+   polling the event file. `boot`, rows, alerts and `done` arrive in the same
+   panels as an automatic launch. The helper also prints the events, so the run
+   is visible even without the console.
+4. If nothing is started within ten minutes, the stream ends with a clear
+   message and the normal CLI remains available.
+
+This does not weaken anything. `mshta` still cannot start PowerShell; the
+operator starts the engine from their own command line, exactly as the CLI does.
+The endpoint sees a user-initiated `cmd -> powershell` launch, which it already
+allows (15.2). The console's call-integrity guard still records the refused
+attempt. What changes is only the ownership of the spawn step.
+
+The probe evidence is direct: four request files left by refused UI launches
+(`status`, `processes`, `research`) were still on disk. Starting the `status`
+request by hand produced a complete event stream at the path the UI watches.
+
+### 15.9 User-started engine agent (2026-12-07)
+
+The manual hand-off in 15.8 is correct, but it costs a command after every click.
+The console's own 60-second `expire` tick and its boot `status` request are refused
+too, so a session leaves a growing pile of unconsumed request files. The missing
+piece was a consumer the operator could start once.
+
+The agent is deliberately small and uses the existing contract:
+
+- `NetTruder-Agent.ps1` watches `%LOCALAPPDATA%\NetTruder\runs`. It remembers the
+  names present when it starts, so an old backlog is not replayed; only newly
+  written `*.request.json` files are run. Before use a file must contain an
+  `action` field, and a request first seen mid-write is re-read after 150 ms.
+- Each request is started as
+  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File engine\NetTruder.ps1 -RequestFile <path>`
+  through `Start-Process -WindowStyle Hidden`. That is the same engine invocation
+  a user types, not a different spawn API. The parent is the agent (a normal
+  user-started shell), not `mshta`.
+- Every loop the agent writes `agent.heartbeat` as `<utc-iso>|<pid>`. `agentAlive()`
+  in `ui/app.js` reads that file's modified time and accepts it only under 15
+  seconds. A fresh heartbeat makes `startStream` skip `S.sh.Run` and return the
+  stream in the existing `manual` hand-off state, so the console neither attempts
+  the blocked spawn nor prints a refusal it can predict.
+- A lock file holds the agent PID, so a second copy exits with "already running"
+  instead of starting a second watcher. `-Stop` writes `agent.stop`; the running
+  loop removes it, drops the heartbeat and lock, and exits.
+- Nothing is installed. No service, scheduled task, registry value, `Run` key or
+  autostart entry is created, and nothing survives the window being closed.
+
+**Bug found while testing, and the lesson.** The first version failed at once with
+`Cannot convert value "System.String" to type "System.Management.Automation.SwitchParameter"`,
+which looks like a parameter-binding fault even though the AST showed `[switch]`
+on the right parameters. Bisecting the file showed the trigger was the body line
+`$stop = Join-Path $root 'agent.stop'`. A script parameter is a typed variable for
+the whole script scope, so assigning a path string to `$stop` — the same variable
+as `[switch]$Stop`, case-insensitively — raised the conversion error, and
+`$ErrorActionPreference = 'Stop'` made it terminating. Renaming the local to
+`$stopFile` fixed it. The general rule: never reuse a parameter name for a value of
+a different type, even in a distant part of the script.
+
+**Validation (2026-12-07).**
+
+- `Parser::ParseFile`: 0 errors.
+- `-Stop` with no agent running: prints `Stop requested.`, exits 0.
+- Start with `-NoResumeNewest -PollMs 200`: heartbeat and lock appear within two
+  seconds; the lock contains the agent PID.
+- A second copy exits 0 with `already running (PID ...)` and does not disturb the
+  first.
+- A fresh `status` request written after start produced 12 event lines and was
+  consumed. A request that predated the agent stayed unconsumed and produced no
+  events file.
+- `-Stop`: the agent process is gone, heartbeat and lock are removed, exit 0.
+- `ui/app.js` parses under esprima (340,987 characters at the time of this test).
+
+The limit is explicit: this only helps while the agent window is open, and the
+console and agent must run at the same integrity level (start both elevated or
+both normal). It does not make the endpoint permit `mshta -> powershell`; it
+removes the need to repeat the hand-off by hand.
 

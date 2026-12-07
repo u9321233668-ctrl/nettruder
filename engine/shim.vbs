@@ -1,7 +1,9 @@
-' NetTruder engine shim.
+' NetTruder engine shim (legacy).
 ' Spawns one hidden, short-lived PowerShell worker for a single request file.
-' The console never launches PowerShell directly; it writes a JSON request and
-' calls this shim, which keeps the parent/child chain as mshta -> wscript -> PowerShell.
+' The HTA no longer calls this shim: ui\app.js launches powershell.exe directly,
+' because a host with Windows Script Host disabled blocks wscript.exe but still
+' allows powershell.exe. This file is kept for WSH-enabled hosts and the
+' documented CLI path. It does exactly the same direct PowerShell call.
 Option Explicit
 
 Dim fso, sh, here, req, cmd

@@ -50,7 +50,7 @@ everything an operator does with it.
 | Reversibility | `RELEASE ALL` removes NetTruder rules; code edits are backed up; legacy state is copied, never moved. |
 | Auditability | Every security-relevant action is appended to an NDJSON audit log. |
 | Honest evidence | A gap label describes missing visibility, not a clean host or a compromised one. |
-| Honest launch chain | The hidden per-process worker and WSH shim are documented. A blocked test is a control success; no exclusion, policy change or re-enabling is attempted. |
+| Honest launch chain | The hidden per-process worker and its launch chain are documented. The UI launches PowerShell directly; `shim.vbs` is kept for WSH-enabled hosts. A blocked test is a control success; no exclusion, policy change or re-enabling is attempted. |
 | Means, not dependency | The healthiest outcome for a security tool is being unnecessary on a well-configured machine. A control that stops NetTruder **because it removes the class of behaviour the tool depends on** is a success; a rule aimed at the tool itself, leaving the technique available, is lost visibility. |
 | Local-only | No remote agent, no inbound listener, no data sent anywhere. |
 | Source-only review | Code, driver source and crash-dump commands are read or copied, never executed by NetTruder. |
@@ -69,10 +69,14 @@ everything an operator does with it.
 3. **Run from a trusted, complete folder.** Keep `NetTruder.hta`,
    `engine\NetTruder.ps1`, `engine\shim.vbs` and the `research\` catalogs
    together. Treat unexpected edits as a change to review, not a given.
-4. **Leave endpoint protection on.** If the launch chain is blocked, do not
-   disable, whitelist or exclude anything. The shim exists because a normal
-   WSH parent chain is permitted; if that is blocked too, the console reports
-   it and stops. Section 13 gives the five valid next paths.
+4. **Leave endpoint protection on.** If the launch is blocked, do not
+   disable, whitelist or exclude anything. The UI calls PowerShell directly;
+   `engine\shim.vbs` remains for WSH-enabled hosts and the CLI. If the launch
+   is refused, the console reports it and stops; you can run
+   `NetTruder-Resume.cmd` for the saved request, or keep `NetTruder-Agent.cmd`
+   open so the console queues each request for that user-started shell. Both are
+   ordinary shells you start, not new spawn APIs. Section 13 gives the five valid
+   next paths.
 5. **Protect the data root.** `%LOCALAPPDATA%\NetTruder\runs\` can contain raw
    source for an edit session and other sensitive evidence. Keep it local and
    controlled; see section 7.
@@ -353,7 +357,7 @@ retain only what you need; redact and protect shared evidence.
 
 A hardened host may refuse `Launch.cmd` before NetTruder starts. That can
 happen when Windows Script Host is disabled, `.hta` is blocked or unassociated,
-or the `mshta -> wscript -> PowerShell` chain is refused. This is a control
+or the `mshta -> powershell.exe` chain is refused. This is a control
 success and a research result, not a broken program. The UI is unavailable on
 that host; the project is not.
 
@@ -372,8 +376,12 @@ the witness, not the weakness, and should be recorded as a coverage gap.
 
 Do not change `WSH Settings\Enabled`, `DisableWindowsScriptHost`, AppLocker,
 WDAC, Defender ASR, `.hta` associations, endpoint exclusions or firewall
-profiles just to make the window open. Do not switch to a direct PowerShell
-call if the reason for stopping was a blocked script-host policy. A narrow,
+profiles just to make the window open. If the current direct PowerShell launch
+is refused by an application-control policy, do not hunt for another interpreter
+to route around it; that is bypassing the control, and it is the wrong lesson.
+The earlier move from `wscript` to `powershell` was allowed only because it left
+a path that WSH hardening disables for an interpreter the same policy still
+permits; it disabled no control and added no exemption. A narrow,
 logged, time-limited exception for one approved admin account is a change
 decision, not a bypass; a global control change is not.
 
@@ -391,7 +399,8 @@ inventory and evidence this one host produces.
 When a control stops the launch, the acceptance criterion has been met. Record:
 
 - host, date/time, account and whether the session was elevated;
-- exact launcher and parent/child pair (`mshta`, `wscript`, `powershell`);
+- exact launcher and parent/child pair (`mshta`, `powershell`; `wscript` only on
+  a WSH-enabled host);
 - control or product, product event id and log source if available;
 - message or code, for example `0x800700E1`, `ERROR_VIRUS_INFECTED`, or
   `Engine launch blocked: ... [code -2147024671]`;
@@ -415,8 +424,9 @@ attempted, who did it and whether the control drifted.
 ### Path 4 - Document the blocked-console case
 
 Keep a short note beside the block register: WSH disabled, `mshta` blocked, or
-shim blocked; what launched; what refused it; what was recorded; and what was
-not attempted. `research/BLOCKED-TESTS.md` section 10 is the place for this.
+the PowerShell launch refused; what launched; what refused it; what was
+recorded; and what was not attempted. `research/BLOCKED-TESTS.md` section 10 is
+the place for this.
 This turns "the tool would not open" into a repeatable control-validation
 case rather than a limitation.
 
@@ -502,11 +512,15 @@ Rollout order:
    attempted.
 
 **NetTruder dependency.** Its UI chain is
-`mshta -> wscript -> shim.vbs -> powershell.exe`. Disabling WSH or blocking
-`mshta` will stop the console from opening. That is a valid control result. Do
-not re-enable WSH, change `.hta` associations or add an exclusion to make the
-window appear. Use the CLI path, or an approved host where the chain is already
-permitted. A tool availability problem is not a reason to weaken the host.
+`mshta -> powershell.exe -> NetTruder.ps1`. The UI calls PowerShell directly, so
+disabling WSH no longer stops the launch; blocking `mshta` or refusing the
+PowerShell process will. If the launch is refused, that is a valid control
+result. Do not re-enable WSH, change `.hta` associations, add an exclusion or
+route through a different interpreter to make the window appear. Run
+`NetTruder-Resume.cmd` for the saved request, or keep `NetTruder-Agent.cmd` open
+so the console queues requests for that user-started shell; otherwise use the CLI
+path, or an approved host where the chain is already permitted. A tool
+availability problem is not a reason to weaken the host.
 
 Reference guidance: CISA CM0078 and CM0005, MITRE ATT&CK T1059.007 and
 T1218.005, and Microsoft's *Understand App Control script enforcement*.

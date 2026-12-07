@@ -57,11 +57,15 @@ out. Live rows and findings depend on the host and the run.
   persistence, credential access or machine-wide policy change, and no encoded
   or obfuscated command. The engine and its launchers do use **per-process,
   non-persistent** `-ExecutionPolicy Bypass` and `-WindowStyle Hidden` flags, and
-  the HTA path is `mshta -> wscript -> shim.vbs -> powershell.exe`: a launch-chain
-  workaround adopted after a direct HTA-to-PowerShell launch was refused on a
-  hardened host. No AV exclusion is added, no control is disabled and WSH is
-  never re-enabled. If any link in the chain is blocked, NetTruder records the
-  exact message and stops. See "Why there is a `shim.vbs`" below.
+  the HTA path is `mshta -> powershell.exe -> NetTruder.ps1`: the console calls a
+  hidden PowerShell worker directly through `WScript.Shell`. Earlier builds
+  routed the launch through `engine\shim.vbs` (WSH), which was adopted after a
+  direct HTA-to-PowerShell launch was refused on a hardened host. That shim is
+  kept for WSH-enabled hosts and the CLI, but the UI no longer depends on it,
+  because a host with WSH disabled still allows `powershell.exe`. No AV
+  exclusion is added, no control is disabled and WSH is never re-enabled. If the
+  launch is blocked, NetTruder records the exact message and stops. See "Why
+  there was a `shim.vbs`" below.
 - **The IPS only creates its own rules**, named `NetTruder-IPS-<ip>-in` and
   `NetTruder-IPS-<ip>-out`. Every rule has an expiry and is removed automatically.
 - **Blocking requires administrator.** Without elevation the IPS refuses and
@@ -89,7 +93,7 @@ should use, see `BEST-PRACTICES.md` at the root of this folder.
 | OS | Windows 10 or Windows 11 |
 | PowerShell | 5.1 (built in) |
 | UI host | `mshta.exe` (built in) |
-| Script host | `wscript.exe` (built in) |
+| Engine launch | `powershell.exe` called directly from `ui\app.js` (`WScript.Shell`) |
 | Admin | only for IPS block / unblock / release |
 
 No install, no service, no driver, no build step. It is a folder of text files.
@@ -122,34 +126,93 @@ again. The module list scrolls inside the left rail; the scope/response block,
 version footer and status bar stay pinned on screen. Maximise or restore the
 window with the title-bar buttons at any time - the console will not fight you.
 
-### Why there is a `shim.vbs`
+### Why there was a `shim.vbs`
 
 The console is an HTA. On machines with an endpoint agent (McAfee, in testing),
-a direct HTA-to-PowerShell launch is refused with `0x800700E1`. NetTruder routes
-the launch through `engine\shim.vbs`, which WSH runs, which starts the hidden
-PowerShell worker. That is a normal parent/child chain and needs no policy
-change. **Do not disable or whitelist your antivirus to make this run.** If the
-shim is blocked too, the console says so in the CONSOLE pane and refuses to
-pretend it worked.
+a direct HTA-to-PowerShell launch was originally refused with `0x800700E1`.
+NetTruder worked around that by routing the launch through `engine\shim.vbs`,
+which WSH runs, which starts the hidden PowerShell worker.
 
-The hidden worker and per-process `-ExecutionPolicy Bypass` are the price of that
-chain; they change no machine policy. The strongest host hardening — disabling
-WSH and blocking `wscript`/`mshta` — will also stop NetTruder's UI. That is a
+That workaround stopped working when Windows Script Host was disabled:
+`wscript.exe` can no longer run the shim. But `WScript.Shell` as a COM object
+still works inside the HTA, and `powershell.exe` is still allowed. So the UI now
+calls PowerShell directly and `shim.vbs` is kept only for WSH-enabled hosts and
+the documented CLI path (`engine\invoke.cmd`). **Do not disable or whitelist your
+antivirus to make this run.** If the direct launch is refused, the console says
+so in the CONSOLE pane and refuses to pretend it worked. It keeps the request
+file and offers two ways to start it yourself. The shortest is the helper,
+because it finds the newest saved request for you:
+
+```bat
+cd "C:\path\to\nettruder"
+NetTruder-Resume.cmd
+```
+
+It starts that request, prints its events and exits. `NetTruder-Resume.cmd -list`
+shows the saved requests, newest first, and
+`NetTruder-Resume.cmd "path\to\request.json"` runs a specific one. The console
+also prints and copies the exact command, if you prefer to see every argument:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\path\to\nettruder\engine\NetTruder.ps1" -RequestFile "%LOCALAPPDATA%\NetTruder\runs\<id>.request.json"
+```
+
+That form has absolute paths, so it works pasted into either Command Prompt or
+PowerShell. The console then keeps polling the matching `.events.ndjson` file, so
+the same panels fill in when you run it. No control is disabled or routed around:
+`mshta` still does not start PowerShell; you do.
+
+### Making the console work normally: the engine agent
+
+Starting a helper after every click gets tiring. If you want the console's own
+buttons to work, start the engine agent once and leave its window open:
+
+```bat
+cd "C:\path\to\nettruder"
+NetTruder-Agent.cmd
+```
+
+The console still writes each request, as it always did. The agent sees the new
+file, starts the engine in your normal user context, and the console shows the
+events in the usual panels. While the agent runs it refreshes
+`%LOCALAPPDATA%\NetTruder\agent.heartbeat`; the console checks that heartbeat and,
+when it is fresh, skips its own refused `mshta -> powershell` launch instead of
+printing `Engine launch blocked`.
+
+The agent is not a service, scheduled task, autostart entry or registry change.
+It runs only while that one window is open and stops with Ctrl+C or
+`NetTruder-Agent.cmd -Stop`. It installs nothing and persists nothing. It does not
+weaken a control either: `mshta` still cannot start PowerShell; you started one
+long-lived shell instead of typing a command after every click. Close the window
+and the console returns to the hand-off behaviour above.
+
+It does not replay the old backlog. The one exception is the newest saved request
+if it is under `-MaxAgeMinutes` old (15 by default), which it starts so the click
+you just made is not lost; `-NoResumeNewest` disables even that. `-PollMs`
+(default 500) tunes the watch. If you started the console elevated, start the
+agent from an elevated window too.
+
+The hidden worker and per-process `-ExecutionPolicy Bypass` are the price of the
+launch; they change no machine policy. The strongest host hardening — disabling
+WSH and blocking `mshta`/`powershell` — will also stop NetTruder's UI. That is a
 valid control result, not a reason to weaken the host. See `BEST-PRACTICES.md`
 section 15.
 
 ### If the launch chain is blocked
 
 Windows Script Host may be disabled, `.hta` may be blocked or unassociated, or a
-product may refuse the `mshta -> wscript -> PowerShell` chain. NetTruder may
-then not open. That is a valid control result, not a project failure. Record the
-product, event id, parent/child pair and exact message, then stop. Do not
-re-enable WSH, change `.hta` associations, add an exclusion, or switch to a
-direct PowerShell call just to get the window open. See `BEST-PRACTICES.md`
-section 13 for the five valid next paths and `research/BLOCKED-TESTS.md`
-section 10 for the evidence template. The hardening and telemetry guidance in
-`RESEARCH.md` and `research\README.md` still matters: prevention and detection
-answer different questions.
+product may refuse the `mshta -> powershell.exe` chain. NetTruder may then not
+open, or may open but fail to start the engine. If the HTA itself opens, the
+console offers the saved request for you to start by hand and keeps reading its
+events file, which preserves most of the UI without evading the refusal. That is
+a valid control result, not a project failure. Record the product, event id,
+parent/child pair and exact message, then stop. Do not re-enable WSH, change
+`.hta` associations or add an exclusion just to get the window open. See
+`BEST-PRACTICES.md` section 13 for the
+five valid next paths and `research/BLOCKED-TESTS.md` section 10 for the evidence
+template. The hardening and telemetry guidance in `RESEARCH.md` and
+`research\README.md` still matters: prevention and detection answer different
+questions.
 
 ### Optional browser extension
 
@@ -346,14 +409,15 @@ secret.
 - **CALL INTEGRITY** is the runtime side of the same idea. At startup the UI
   replaces its own `S.sh` property with a wrapper that has the same `Run` and
   `ExpandEnvironmentStrings` shape, keeping the real COM object private in a
-  closure. Every engine launch must match the exact wscript + shim + request
-  shape, the installed shim path, an existing request file, and the action and
-  `runId` of the active run. Those facts come from the request file written
-  before the launch, not from the command string being checked. A mismatch is
-  blocked, counted and logged; the request is not retried. Editor, explorer and
-  elevated-shell calls are allowed as known shapes; unknown shapes are allowed
-  with a warning. This is deliberate monkey-patching for drift detection, not a
-  sandbox: script already running in the HTA could rewrite the wrapper, so the
+  closure. Every engine launch must match the exact
+  `powershell -File <engine> -RequestFile <request>` shape, the installed engine
+  path, an existing request file, and the action and `runId` of the active run.
+  Those facts come from the request file written before the launch, not from the
+  command string being checked. A mismatch is blocked, counted and logged; the
+  request is not retried. Editor, explorer and elevated-shell calls are allowed
+  as known shapes; unknown shapes are allowed with a warning. This is deliberate
+  monkey-patching for drift detection, not a sandbox: script already running in
+  the HTA could rewrite the wrapper, so the
   log is evidence, not containment. The guard never bypasses the host's WSH or
   script-launch policy; if Windows refuses the process, that refusal is recorded.
 - **CALL INTEGRITY** (the toolbar button) opens the learning guide. A persistent
@@ -492,6 +556,16 @@ seconds and raises alerts for:
    `svchost.exe` (BITS), so watch the `bitsadmin` command line and the
    BITS-Client operational log; do not expect the flow to carry the
    `bitsadmin.exe` name.
+6. **COM wizard launch** - `xwizard.exe` is signed Microsoft code, so the alert
+   is not the host name. When a new `xwizard` process starts, the engine resolves
+   the `RunWizard {GUID}` argument through COM and raises
+   `XWIZARD_COM_LAUNCH` with the CLSID, the registered image path, its
+   Authenticode status and signer, and the hive that supplied it. `xwizard` is
+   still also covered by the admin-tool egress rule, and an egress alert is
+   enriched with the same object detail. A `Valid` signature is integrity and
+   publisher, not approval; tune on `(CLSID, signer)`. The alert's **REMEDY** card
+   resolves the key and its **CHECK CLSID** button runs the read-only
+   `comcheck` action.
 
 Alerts deduplicate on `(rule, address, process)` with cooldowns.
 
@@ -915,8 +989,41 @@ To remove all traces: release all blocks, then delete
 
 ## Command-line use
 
-The engine works without the UI. Write a request file and pass it to the shim or
-the cmd launcher:
+The engine works without the UI, and this is the path to use when the endpoint
+refuses the UI's `mshta -> powershell` launch. If you would rather keep using the
+console, start `NetTruder-Agent.cmd` once instead (see the agent section above).
+
+The quickest form is the CLI launcher:
+
+```bat
+NetTruder-CLI.cmd status
+NetTruder-CLI.cmd processes
+NetTruder-CLI.cmd scan 192.168.1.0/24
+NetTruder-CLI.cmd codeaudit "C:\path\to\project"
+NetTruder-CLI.cmd comcheck "{00021401-0000-0000-C000-000000000046}"
+NetTruder-CLI.cmd shell "netstat -ano"
+```
+
+To start a request the console already wrote (for example after
+`Engine launch blocked`), use the resume helper. It picks the newest
+`*.request.json` and prints the matching events:
+
+```bat
+NetTruder-Resume.cmd
+NetTruder-Resume.cmd -list
+NetTruder-Resume.cmd "%LOCALAPPDATA%\NetTruder\runs\<id>.request.json"
+```
+
+The CLI launcher prints the run's events and tells you where the NDJSON file is.
+Write a request file and pass it to the cmd launcher (or call
+`NetTruder.ps1 -RequestFile` directly) when you want full control:
+
+> In **PowerShell**, prefix a program in the current folder with `.\`:
+> `.\NetTruder-CLI.cmd status`. PowerShell does not run current-directory
+> executables by bare name. In `cmd.exe` the bare name works, and you can also
+> double-click `NetTruder-CLI.cmd`. If the command is "not recognized", check you
+> are in the folder that actually contains `NetTruder-CLI.cmd` (an older copy may
+> not have it).
 
 ```bat
 rem request.json
@@ -1052,9 +1159,10 @@ for the full read-out.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Engine launch blocked: ... [code -2147024671]` | Endpoint agent refused the shim launch | Run `Launch.cmd` from the folder; if it persists, ask IT to review the script-launch policy. Do not disable protection. |
-| `Windows Script Host access is disabled on this machine` | WSH `Enabled=0` policy on this host | Keep it disabled. Use the CLI path or an approved host where the chain is permitted; record it as a valid control result. Do not re-enable WSH or add an exclusion. |
-| `No response from the engine after 20s` | Engine never started, or the folder is incomplete | Confirm `engine\NetTruder.ps1` and `engine\shim.vbs` exist. Run `-Action status` by hand. |
+| `Engine launch blocked: ... [code -2147024671]` | The endpoint agent refused `mshta -> powershell.exe` (`0x800700E1`) | Run `NetTruder-Resume.cmd` in the nettruder folder: it starts the newest saved request and prints its events, and the console keeps reading that same file. Or run `NetTruder-CLI.cmd <action>`. If you need the UI to launch on its own, ask IT to allow this signed launch as a logged policy decision. Do not disable protection or route the spawn through another API. |
+| `The saved request was not started within 10 minutes` | The engine agent was stopped, crashed or never started, and the request was not run by hand | Start `NetTruder-Agent.cmd` again and leave it open, or run `NetTruder-Resume.cmd` for the saved request. |
+| `Windows Script Host access is disabled on this machine` | This message comes from `wscript.exe`, so an older copy or the legacy shim is being used — the current `ui\app.js` does not call WSH | Keep WSH disabled. Launch the current folder (not the older OneDrive copy), or use the CLI path. Record it as a valid control result. Do not re-enable WSH or add an exclusion. |
+| `No response from the engine after 20s` | Engine never started, or the folder is incomplete | Confirm `engine\NetTruder.ps1` exists. Run `-Action status` by hand. |
 | `IPS needs an elevated session` | Console started without admin | Close it and run `Launch-Elevated.cmd`. |
 | Session says `admin account / filtered token` but proof says Security log unreadable | The account is in Administrators but UAC gave this process a filtered token (`tokenElevated=no`, `integrity=medium`) | This is UAC working as designed. Close NetTruder and run `Launch-Elevated.cmd` as administrator, then re-run the inventory. Click the ELEVATION card in proof for the exact remediation. Never disable UAC. |
 | `SeSecurityPrivilege ... not-assigned:1300` | The privilege is not in this token, so the in-process enable cannot add it | Relaunch elevated. If it persists while elevated, review `secpol.msc` - Manage auditing and security log. |
