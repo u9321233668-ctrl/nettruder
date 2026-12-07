@@ -6972,6 +6972,20 @@ function wire() {
       note: DEFAULT_REMEDY_NOTE
     });
   });
+  bind('btnFlowLayers', 'onclick', function () {
+    showModal({
+      title: 'OSI L1-L4', kicker: 'HOW DATA MOVES ACROSS A NETWORK', sev: 'info',
+      detail: 'The OSI model is a learning map with 7 layers. NetTruder mostly works at L3/L4. Think of sending data as wrapping a letter: each layer adds its own label on the way out, and removes it on the way in.',
+      fix: [
+        'L1 Physical - the signal. Cables, Wi-Fi radio, NIC link, voltage/light. If L1 is down there is no network at all. NetTruder does not inspect L1; check the adapter, cable, Wi-Fi and link state in Windows.',
+        'L2 Data Link - local delivery on one network. Ethernet/Wi-Fi frames and MAC addresses; switches and ARP live here. NetTruder does not capture frames (no packet capture by design).',
+        'L3 Network - delivery between networks. IP addresses, routing, ICMP. NetTruder shows local IP/gateway/DNS, runs ICMP reachability checks (sweep) and reads routing/firewall context.',
+        'L4 Transport - delivery to the right program. TCP/UDP ports and sessions. NetTruder shows listening ports, active TCP connections, owning process/PID, and remote-port rules (this is what FLOW and PORTS are mostly showing).',
+        'How to read a finding: an IP is L3 ("which host"); a port is L4 ("which service"); the process name is the local program using that L4 session. A blocked or refused connection can be an L3/L4 path problem or a firewall rule.'
+      ],
+      note: 'NetTruder is intentionally local and read-only: no packet capture, no inline interception, no remote agents. It reports what the host can observe at L3/L4.'
+    });
+  });
   bind('flowFilter', 'onkeyup', function () { S.flow.dirty = true; renderFlow(); });
   bind('flowSvg', 'onclick', function (ev) {
     var e = ev || window.event;
