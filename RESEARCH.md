@@ -1241,3 +1241,45 @@ console and agent must run at the same integrity level (start both elevated or
 both normal). It does not make the endpoint permit `mshta -> powershell`; it
 removes the need to repeat the hand-off by hand.
 
+### 15.10 The endpoint has a name for the block: realprotect.suspectmshta (2026-12-07)
+
+A repeated McAfee alert described a threat that "could have used a hidden tool to
+secretly download and run harmful programmes". The console's detection store,
+`C:\ProgramData\McAfee\wps\DA.db`, is held open by the McAfee service, so it was
+read through a shared handle rather than copied. It contains records of exactly
+the launch 15.2 measured:
+
+| Detection | Recorded path | Scan | Status |
+|---|---|---|---|
+| `realprotect.suspectmshta!a1da1a7056d5` | `c:\windows\system32\windowspowershell\v1.0\powershell.exe` | realtime | blocked |
+| `realprotect.suspectscriptexecwithmshta!d538abd9a1fa` | `c:\windows\system32\cmd.exe` | realtime | blocked |
+
+Three things follow.
+
+1. **It is a behaviour verdict, not a file verdict.** Real Protect records the
+   child process (`powershell.exe`), names the parent pattern (`mshta`) and blocks
+   it. The "hidden tool" sentence is generic wording for that behaviour. It does
+   not say a NetTruder file is infected, and no NetTruder file was quarantined.
+2. **`shim.vbs` is not involved.** The shim is a WSH script, so its launcher would
+   be `wscript.exe`; WSH is disabled on this host (15.2). The detection names
+   `mshta`, which is the current HTA path. `engine\shim.vbs` remains on disk as a
+   legacy file and is not called by `ui\app.js`.
+3. **The console was asking for that refusal on every click**, so the endpoint
+   kept reporting it. `ui\app.js` now writes
+   `%LOCALAPPDATA%\NetTruder\state\launch-blocked.txt` when it sees
+   `0x800700E1` and checks that marker before trying to spawn. Later clicks go
+   straight to the hand-off, so the alert no longer repeats. Delete the marker to
+   retry the direct launch, for example after an IT allow-list change.
+
+The agent's own launches were not flagged: they are
+`powershell.exe (agent) -> powershell.exe (engine)`, with no `mshta` parent, and
+they produced complete event streams in 15.9. That is the practical difference
+between "a script host spawning a hidden shell" and "the operator running the
+same engine from a shell they opened".
+
+The correct fix for the underlying refusal is still a policy decision by whoever
+manages the endpoint, allowing this specific signed HTA/engine pair as a logged
+exception, or running NetTruder on a host where that chain is already permitted.
+Adding a McAfee exclusion for `mshta`, `powershell.exe` or the NetTruder folder
+is not a fix: it removes the control that produced the evidence.
+

@@ -230,6 +230,20 @@ function agentAlive() {
   } catch (e) { return false; }
 }
 
+/* A host that refuses the console spawn refuses it every time. Remember the
+   refusal so later clicks hand the request over instead of tripping the same
+   rule and raising another endpoint alert. Delete the marker to retry. */
+function launchBlockPath() { return S.state + '\\launch-blocked.txt'; }
+function launchKnownBlocked() {
+  try { return S.fso.FileExists(launchBlockPath()); } catch (e) { return false; }
+}
+function markLaunchBlocked(code) {
+  try {
+    ensureDir(S.state);
+    writeText(launchBlockPath(), 'launch refused\r\ncode ' + code + '\r\n' + new Date() + '\r\n');
+  } catch (e) { }
+}
+
 /* ------------------------------- console ------------------------------- */
 function pushConsole(level, msg, src) {
   var c = el('console');
@@ -332,6 +346,11 @@ function startStream(key, action, args) {
     return st;
   }
   try {
+    if (launchKnownBlocked()) {
+      var known = new Error('this host blocks mshta -> powershell.exe (McAfee Real Protect)');
+      known.number = -2147024671;
+      throw known;
+    }
     var launchRc = S.sh.Run(cmd, 0, false);
     if (launchRc === -1) {
       pushConsole('dim', 'The call-integrity guard refused this launch and recorded the reason above. The request was not retried.', key);
@@ -340,6 +359,10 @@ function startStream(key, action, args) {
     }
   } catch (e) {
     pushConsole('err', 'Engine launch blocked: ' + e.message + ' [code ' + e.number + ']', key);
+    if (e.number === -2147024671) {
+      markLaunchBlocked(e.number);
+      pushConsole('dim', 'McAfee Real Protect logs this as realprotect.suspectmshta: mshta spawning powershell.exe. The console records the refusal and will not retry it; delete ' + launchBlockPath() + ' to try the direct launch again.', key);
+    }
     pushConsole('dim', 'The endpoint refused this console starting PowerShell. The request is saved, so you can start it yourself and the console will keep reading the result. This is not a bypass: mshta does not start PowerShell, you do.', key);
     var helper = 'pushd "' + S.base + '"\r\n.\\NetTruder-Resume.cmd';
     pushConsole('info', 'Shortest path (Command Prompt or PowerShell): pushd "' + S.base + '"', key);

@@ -86,9 +86,11 @@ Five rules govern every module.
    is a host decision. If it refuses, the console names the short helper
    (`NetTruder-Resume.cmd`), copies the exact engine command, and keeps polling
    the events file, so the operator can start the saved request in a normal
-   window and the UI still displays the result. If the operator starts
-   `NetTruder-Agent.cmd` once, the console sees its heartbeat and queues each
-   request for the agent instead of attempting the refused spawn.
+   window and the UI still displays the result. A refusal with `0x800700E1` is
+   recorded in `state\launch-blocked.txt`, so later clicks go straight to the
+   hand-off instead of tripping the same endpoint rule again. If the operator
+   starts `NetTruder-Agent.cmd` once, the console sees its heartbeat and queues
+   each request for the agent instead of attempting the refused spawn.
    `shim.vbs` remains for WSH-enabled hosts and the CLI. The hidden window and
    per-process execution-policy flag are launch characteristics, not
    machine-wide changes. Disabling WSH or blocking `mshta` is sound host
