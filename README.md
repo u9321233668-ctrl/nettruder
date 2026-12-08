@@ -8,9 +8,9 @@ A defensive network operations console for Windows, styled after Armitage /
 Cobalt Strike but built to do the opposite of an attack framework.
 
 NetTruder discovers hosts on your own network, audits the local machine, watches
-the local connection table for intrusion indicators, can temporarily block a
-remote address with the Windows firewall, and lists local processes with the
-same quick response actions as Task Manager. It also contains a real `cmd`
+the local connection table for suspicious connection patterns, can temporarily
+block a remote address with the Windows firewall, and lists local processes with
+the same quick response actions as Task Manager. It also contains a real `cmd`
 terminal and a defensible coverage lab that scores whether documented
 living-off-the-land primitives would be detected on this host. Version 1.1.0
 adds a read-only process/data-flow map, a passive web-risk check, a static code
@@ -47,7 +47,7 @@ out. Live rows and findings depend on the host and the run.
 
 ## Read this first
 
-- **Read-only by default.** Scanning, the posture probe, the IDS and the 1.1.0
+- **Read-only by default.** Scanning, the posture probe, the monitor and the 1.1.0
   analysis views (flow, web, code, threats, triage, exposure, data check and
   claim check) never change the system.
 - **It never weakens security.** It does not touch Defender, the firewall
@@ -66,9 +66,9 @@ out. Live rows and findings depend on the host and the run.
   exclusion is added, no control is disabled and WSH is never re-enabled. If the
   launch is blocked, NetTruder records the exact message and stops. See "Why
   there was a `shim.vbs`" below.
-- **The IPS only creates its own rules**, named `NetTruder-IPS-<ip>-in` and
+- **Blocking only creates its own rules**, named `NetTruder-IPS-<ip>-in` and
   `NetTruder-IPS-<ip>-out`. Every rule has an expiry and is removed automatically.
-- **Blocking requires administrator.** Without elevation the IPS refuses and
+- **Blocking requires administrator.** Without elevation the block action refuses and
   creates nothing.
 - **Process termination is opt-in and confirmed.** Every kill needs an explicit
   dialog, is written to the audit log, and refuses core system or security
@@ -78,7 +78,7 @@ out. Live rows and findings depend on the host and the run.
   security control off. The elevated-shell action copies a script for review
   and paste; it never runs it for you.
 
-If any of that is not what you want, do not run the IPS module.
+If any of that is not what you want, do not use the block feature.
 
 For the security practices NetTruder follows and the practices an operator
 should use, see `BEST-PRACTICES.md` at the root of this folder.
@@ -94,7 +94,7 @@ should use, see `BEST-PRACTICES.md` at the root of this folder.
 | PowerShell | 5.1 (built in) |
 | UI host | `mshta.exe` (built in) |
 | Engine launch | `powershell.exe` called directly from `ui\app.js` (`WScript.Shell`) |
-| Admin | only for IPS block / unblock / release |
+| Admin | only for block / unblock / release |
 
 No install, no service, no driver, no build step. It is a folder of text files.
 The console skin is static: the old animated scanline sweep is gone, and only
@@ -104,13 +104,13 @@ small status LEDs animate.
 
 ## Launch
 
-**Standard user (scan, IDS, posture, terminal):**
+**Standard user (scan, monitor, posture, terminal):**
 
 ```
 Launch.cmd
 ```
 
-**Administrator (adds IPS):**
+**Administrator (adds blocking):**
 
 ```
 Launch-Elevated.cmd
@@ -521,10 +521,13 @@ Read-only classification plus an opt-in cleanup.
   snapshots and (optionally) audit files older than `RetentionDays`. Personal
   files are never in scope. Smoke preview: 0 files, 0 bytes, nothing deleted.
 
-### 09 - IDS / IPS
+### 09 - HOST MONITOR
 
-**ARM IDS** starts a host-based monitor. It polls the local TCP table every two
-seconds and raises alerts for:
+**ARM MONITOR** starts a read-only host monitor. It polls the local TCP table
+every two seconds and raises alerts for:
+
+This is a heuristic sensor, not an IDS or IPS. It samples connection metadata
+and does not inspect packets or payloads. Its alerts are leads, not verdicts.
 
 1. A high-risk service listening (RDP, SMB, Telnet, FTP, VNC, Redis, MongoDB,
    Elasticsearch, Memcached, WinRM, database ports).
@@ -604,7 +607,7 @@ firewall rules.
 **AUTO-BLOCK HIGH** is off by default. When on, only HIGH severity alerts with a
 public remote address are blocked, for 10 minutes.
 
-The IPS refuses, in code:
+Blocking refuses, in code:
 
 - the local machine, the default gateway, and configured DNS servers
 - loopback, multicast, broadcast, reserved and `0.x` addresses
@@ -655,7 +658,7 @@ The terminal is local only. There is no remote shell and no inbound listener.
 Each command runs in its own `cmd.exe`. Environment changes (`set`, `path`) do not
 persist between commands, but `cd` does because the console tracks the working
 directory and passes it to the engine. Closing the console stops any running
-command and disarms the IDS.
+command and disarms the monitor.
 
 ### 11 - POSTURE
 
@@ -671,7 +674,7 @@ Read-only local checks:
 | BitLocker (OS volume) | `Get-BitLockerVolume` |
 | Windows Update service state | `Get-Service wuauserv` |
 | High-risk services on all interfaces | `Get-NetTCPConnection` |
-| Active NetTruder blocks | IPS journal |
+| Active NetTruder blocks | block journal |
 
 It reports, it does not remediate. A stopped `wuauserv` is reported as `info`, not
 as a failure, because the service is demand-started by design on modern Windows.
@@ -1232,12 +1235,12 @@ for the full read-out.
 | `The saved request was not started within 10 minutes` | The engine agent was stopped, crashed or never started, and the request was not run by hand | Start `NetTruder-Agent.cmd` again and leave it open, or run `NetTruder-Resume.cmd` for the saved request. |
 | `Windows Script Host access is disabled on this machine` | This message comes from `wscript.exe`, so an older copy or the legacy shim is being used — the current `ui\app.js` does not call WSH | Keep WSH disabled. Launch the current folder (not the older OneDrive copy), or use the CLI path. Record it as a valid control result. Do not re-enable WSH or add an exclusion. |
 | `No response from the engine after 20s` | Engine never started, or the folder is incomplete | Confirm `engine\NetTruder.ps1` exists. Run `-Action status` by hand. |
-| `IPS needs an elevated session` | Console started without admin | Close it and run `Launch-Elevated.cmd`. |
+| `Blocking needs an elevated session` | Console started without admin | Close it and run `Launch-Elevated.cmd`. |
 | Session says `admin account / filtered token` but proof says Security log unreadable | The account is in Administrators but UAC gave this process a filtered token (`tokenElevated=no`, `integrity=medium`) | This is UAC working as designed. Close NetTruder and run `Launch-Elevated.cmd` as administrator, then re-run the inventory. Click the ELEVATION card in proof for the exact remediation. Never disable UAC. |
 | `SeSecurityPrivilege ... not-assigned:1300` | The privilege is not in this token, so the in-process enable cannot add it | Relaunch elevated. If it persists while elevated, review `secpol.msc` - Manage auditing and security log. |
 | `Refused: ... is on a private range` | LAN block guard | Confirm the dialog in the UI, or pass `-Yes` on the CLI. |
 | Scan finds nothing | Hosts block ICMP, or the range is wrong | Try a single known IP with `web` or `remote` profile. |
-| Empty IDS stream | No listener or session matched the rules | Check the CONSOLE pane; `-Action rules` prints the active set. |
+| Empty monitor stream | No listener or session matched the rules | Check the CONSOLE pane; `-Action rules` prints the active set. |
 | Console feels sluggish on a huge sweep | Banner grabs and DNS lookups are serial per host | Narrow the target set or raise the timeout only on fast links. |
 
 ---
@@ -1246,10 +1249,10 @@ for the full read-out.
 
 - The port scan is a **connect scan**. It is not stealthy and cannot be, because
   it uses the normal socket API and needs no driver.
-- The IDS samples the local TCP table every two seconds. Cadences faster than a
+- The monitor samples the local TCP table every two seconds. Cadences faster than a
   few seconds cannot be resolved, and jitter is quantised by the poll interval.
-- No packet capture, no inline IPS, no IPv6 blocking, no remote agents.
-- The IPS blocks addresses, not applications. Use it as containment, not as a
+- No packet capture, no inline prevention, no IPv6 blocking, no remote agents.
+- Blocking blocks addresses, not applications. Use it as containment, not as a
   substitute for patching.
 - The process view shows the top 90 processes by listeners, CPU and memory, not
   every process on a busy host. Owner names are blank where the token cannot be

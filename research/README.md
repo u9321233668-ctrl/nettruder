@@ -291,7 +291,7 @@ instead of only labelling it.
   to this host. The panel shows the `Add-MpPreference` command for reference and
   never runs it.
 - **NETWORK MONITORING** - the egress ports and what to watch on the wire. This
-  is the same rule set the IDS uses, named `EGRESS_<PROC>`.
+  is the same rule set the host monitor uses, named `EGRESS_<PROC>`.
 - **REMEDIATE** - operational fixes: policy, allow-listing, log forwarding and
   monitoring. None of them are applied by the lab.
 - **OBSERVED BLOCKS** - if this host has a recorded block for the technique, the
@@ -396,7 +396,7 @@ long-form register, the allow/deny matrix and the evidence limits.
 
 ## Network watch for admin tools
 
-The IDS rule set includes 19 process-keyed egress rules for binaries that should
+The monitor's rule set includes 19 process-keyed egress rules for binaries that should
 not normally make outbound connections: `certutil`, `bitsadmin`, `mshta`,
 `regsvr32`, `wscript`, `cscript`, `rundll32`, `msiexec`, `installutil`,
 `msbuild`, `forfiles`, `pcalua`, `cmstp`, `odbcconf`, `verclsid`, `xwizard`,

@@ -144,7 +144,7 @@ it only if you can enforce and verify the network rule.
 | C2-shaped traffic | Sliver | 1.7.9 (2026-10-25) | Open-source C2 for testing whether you can see a beacon | Isolated lab only; no internet egress |
 | Optional C2 | Mythic | 3.4.0.62 stable (2026-11-20) | Multi-operator C2; 4.0 is still RC | Use stable in a lab; do not mix RC into a baseline |
 | Range automation | Ludus + GOAD | Ludus 2.2.0; GOAD blueprint 1.1.35 | Repeatable AD range on Proxmox | Dedicated host, not this laptop |
-| Windows console | NetTruder + `Invoke-XwizardCheck.ps1` | 1.1.0 | Read-only triage, host IDS, COM check | The engine is read-only unless you ask for a block |
+| Windows console | NetTruder + `Invoke-XwizardCheck.ps1` | 1.1.0 | Read-only triage, host monitor, COM check | The engine is read-only unless you ask for a block |
 
 ### What to avoid, and why
 
@@ -334,7 +334,7 @@ is not a check.
    Invoke-AtomicTest T1218.011 -TestNumbers 1 -Cleanup
    ```
 
-5. Arm NetTruder IDS during the test.
+5. Arm the NetTruder host monitor during the test.
 6. Expected: an `EGRESS_*` or `LATERAL_FANOUT` alert only if the atomic actually
    creates that shape. Many atomics will not produce a network alert. Record
    "no alert expected" instead of forcing a match.
@@ -422,14 +422,14 @@ your telemetry does and does not show, not to operate a C2.
    - NetTruder may show the process and the flow, and may raise `REMOTE_*` only
      if the port is on the flagged list.
    - A single low-and-slow beacon may produce **no** beacon alert. That is a
-     documented limit of TCP-metadata IDS, not a failure.
+     documented limit of TCP-metadata monitoring, not a failure.
    - Sysmon 1/3/22 and Security 5156 are where the process/network pair lives.
 5. Write or tune one Sigma rule against the recorded event.
 6. Kill the beacon, delete the file, revert the `clean` snapshot, and rotate lab
    credentials.
 7. Do not reuse the implant, the domain, or the certificate outside the lab.
 
-What this exercise should teach: NetTruder is a host IDS over connection
+What this exercise should teach: NetTruder is a host monitor over connection
 metadata. It is not a C2 detector and it does not inspect payloads. The value is
 in the correlation, not in a single alert.
 

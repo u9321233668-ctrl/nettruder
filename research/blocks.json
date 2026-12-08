@@ -48,9 +48,9 @@
       "signal": "McAfee notification: file contains a virus or potentially unwanted software",
       "scope": "The command shape is exact; the original URL and temp path were not retained in a machine log, so this is a documented test vector rather than a byte-for-byte replay.",
       "valid": "The endpoint control refused a signed system binary using the documented download arguments before it could touch the network. That is exactly the outcome a download-control test is meant to observe.",
-      "teaches": "AV content and behaviour rules can cover a LOLBAS vector before the network layer does. A missing EGRESS_CERTUTIL alert is not an IDS miss when the process was never created; check the endpoint product log before calling it a gap.",
+      "teaches": "AV content and behaviour rules can cover a LOLBAS vector before the network layer does. A missing EGRESS_CERTUTIL alert is not a monitor miss when the process was never created; check the endpoint product log before calling it a gap.",
       "detect": "certutil with -urlcache, -split, -verifyctl, -decode, -encode or a URL. Correlate with endpoint product events 1116/1117 (Defender) or the McAfee event log, and with 4688/Sysmon 1 if available.",
-      "followup": "Record the endpoint verdict alongside the IDS verdict. Add a report line that separates 'blocked before execution' from 'executed but not observed'.",
+      "followup": "Record the endpoint verdict alongside the monitor verdict. Add a report line that separates 'blocked before execution' from 'executed but not observed'.",
       "variants": [
         { "cmd": "certutil.exe -urlcache -split -f <url> <temp-file>", "result": "blocked by McAfee at process start" },
         { "cmd": "certutil.exe -hashfile <local-file> SHA256", "result": "not tested - normal certificate use, outside the download test" }
@@ -60,8 +60,8 @@
     {
       "id": "BLOCK-003",
       "tech": "GUARD-IPS",
-      "technique": "IPS privilege and target guard",
-      "host": "NetTruder IPS",
+      "technique": "Blocking privilege and target guard",
+      "host": "NetTruder containment",
       "kind": "guardrail",
       "product": "NetTruder firewall guard",
       "date": "2026-11-13",

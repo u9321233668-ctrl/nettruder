@@ -14,8 +14,8 @@ is version 1.1.0; the console was named NetWatch before that release.
 |---|---|
 | Network discovery | ICMP sweep, ARP/neighbour enrichment, reverse DNS |
 | Port and service sweep | TCP connect scan with banner grab |
-| Host IDS | Polled TCP table analysis against a JSON rule set |
-| IPS | Host-firewall active response, TTL-bound and reversible |
+| Host monitor | Polled TCP table analysis against a JSON rule set |
+| Manual containment | Host-firewall active response, TTL-bound and reversible |
 | Local terminal | Single-command `cmd.exe` runner, audited |
 | UI | JScript HTA, dark operations-console skin |
 | Process/data-flow map | Read-only process tree and TCP flow graph |
@@ -60,16 +60,16 @@ local only.
 | Posture probe | `-Action probe` | 8 checks, complete in ~18 s |
 | Identity inventory | request file, `action:identity` | 154 rows: 80 services, 60 tasks, 13 Run-key values, 1 WMI filter; `phase:identity` |
 | Sweep | `127.0.0.1`, common, 400 ms | 1 host up, 2 ports (135/rpc, 445/smb) |
-| IDS arm/disarm | watch + stop file | pid file created, alert raised, clean stop, pid removed |
-| IPS without admin | `-Action block 8.8.8.8` | refused, 0 firewall rules created |
+| Monitor arm/disarm | watch + stop file | pid file created, alert raised, clean stop, pid removed |
+| Block without admin | `-Action block 8.8.8.8` | refused, 0 firewall rules created |
 | Terminal (CLI) | request file, `echo ... && cd` | stdout streamed, correct cwd, exit 0 |
 | UI init | diag HTA on the real DOM | engine path and shim resolved, status run booted |
 | **UI-driven sweep** | button path from the console | 1 host row, ports 135/445, stats and progress updated |
-| **UI-driven IDS** | arm, alert, disarm | monitor flag true, 1 alert rendered, clean disarm |
+| **UI-driven monitor** | arm, alert, disarm | monitor flag true, 1 alert rendered, clean disarm |
 | **UI-driven terminal** | `echo ui-term-ok && ver` | output rendered, exit 0, input re-enabled |
 | **UI-driven posture** | probe from the console | 8 rows rendered, COMPLETE state |
-| **UI-driven IPS refusal** | BLOCK 8.8.8.8 as user | "elevated session" message, 0 rules created |
-| **Close-time cleanup** | arm IDS, close the window | engine wrote its stop file, exited, pid file removed |
+| **UI-driven block refusal** | BLOCK 8.8.8.8 as user | "elevated session" message, 0 rules created |
+| **Close-time cleanup** | arm monitor, close the window | engine wrote its stop file, exited, pid file removed |
 | Audit view | list, load, render | 1 file listed, 18 entries rendered |
 | **Status after rename** | `-Action status` | `migrated:41`, `adminGroup:true`, `tokenElevated:false` |
 | **Code audit** | `-Action codeaudit` | 15 files, 167 findings, secret values masked |
@@ -170,7 +170,7 @@ NetTruder.hta  --(writes)-->  %LOCALAPPDATA%\NetTruder\runs\<id>.request.json
 
 ## 6. Detection logic
 
-The IDS polls `Get-NetTCPConnection` every two seconds.
+The monitor polls `Get-NetTCPConnection` every two seconds.
 
 1. **Exposed listener.** A port from `rules.json` is listening. Severity per port.
 2. **Flagged egress.** An established session to a known handler or proxy port,
@@ -193,11 +193,11 @@ evicted least-recently-seen first.
 
 ## 7. Safety controls, verified
 
-- Read-only default: scan, probe and IDS create no firewall rules.
+- Read-only default: scan, probe and monitor create no firewall rules.
 - Private-range guard on scanning; `/22` cap; public targets need `-AllowPublic`.
-- IPS refuses local IP, gateway, DNS, loopback, multicast, broadcast, reserved.
-- IPS refuses private peers without explicit confirmation.
-- IPS caps at 30 active rules and clamps TTL to 1-240 minutes.
+- Blocking refuses local IP, gateway, DNS, loopback, multicast, broadcast, reserved.
+- Blocking refuses private peers without explicit confirmation.
+- Blocking caps at 30 active rules and clamps TTL to 1-240 minutes.
 - Firewall footprint is exactly `NetTruder-IPS-<ip>-in` / `-out`.
 - Expiry is enforced at engine start, on status, and by a UI timer.
 - Every block, release, alert, probe, scan and terminal command is audited.
@@ -216,7 +216,7 @@ evicted least-recently-seen first.
    registered and the second one is the active owner. A posture probe should
    report the raw state and let the operator interpret it; NetTruder does.
 
-3. **Polling IDS granularity is a hard limit, not a tuning problem.** At a 2 s
+3. **Polling granularity is a hard limit, not a tuning problem.** At a 2 s
    poll, cadences below roughly 6 s cannot be distinguished and jitter is
    quantised to 2 s. Anything faster needs ETW or packet capture, which this
    design deliberately avoids because it would need a driver.
@@ -239,7 +239,7 @@ evicted least-recently-seen first.
 
 - Connect scan only; no SYN scan, no OS fingerprinting.
 - IPv4 only for blocking.
-- No packet capture, no inline IPS, no remote agents.
+- No packet capture, no inline prevention, no remote agents.
 - Beacon and fan-out heuristics are triage signals, not proof.
 - Deep Review is a deterministic text heuristic, not an LLM, compiler or runtime
   test. It can miss indirect data flow, generated code, inline comments and design
@@ -502,7 +502,7 @@ deleted or moved, so a rollback stays possible. The smoke run reported
 ### 12.2 Fourteen modules and the GUIDE button
 
 The rail is 01-14: SWEEP, PROCESS FLOW, WEB RISK, CODE AUDIT, THREATS, TRIAGE,
-EXPOSURE, DATA, IDS/IPS, TERMINAL, POSTURE, PROCESSES, AUDIT, RESEARCH. The
+EXPOSURE, DATA, HOST MONITOR, TERMINAL, POSTURE, PROCESSES, AUDIT, RESEARCH. The
 engine actions are `status`, `probe`, `rules`, `scan`, `watch`, `block`,
 `unblock`, `release`, `expire`, `shell`, `processes`, `kill`, `identity`,
 `research`, `webscan`, `codeaudit`, `flow`, `investigate`, `triage`, `av`,
@@ -767,7 +767,7 @@ change record and a recent event. The test host produced 154 rows: 80 services,
 
 ### 12.12 Evidence cards - interpreting metadata without overclaiming
 
-NETWORK flow detail and IDS alert remedy now lead with the same four fixed
+NETWORK flow detail and monitor alert remedy now lead with the same four fixed
 questions. The point is a habit: before acting on a row, separate what was
 measured, what it could mean, what it cannot show, and what to collect next.
 
@@ -861,7 +861,7 @@ launch chain is refused, the console reports the block or does not start.
 - It does not prove the technique is blocked everywhere, and it never upgrades
   a `BLIND` or `NOT EVALUATED` coverage row to `OK`.
 - A missing process event after a refused launch is expected: the process never
-  started, so it is not an IDS detection failure.
+  started, so it is not a monitor detection failure.
 - Hardening still matters. It reduces what can run; 4688, Sysmon, 4104, EDR and
   SIEM forwarding still answer what was attempted, by whom, and whether the
   control drifted.
@@ -1447,5 +1447,36 @@ false negatives against real traffic, and it does not exercise the HTA
 behaviourally. It proves internal consistency and the synthetic rules, not
 detection quality in the field. Those are different claims and should stay
 different.
+
+### 15.14 The label was the largest false claim (2026-12-08)
+
+The module was called **`09 - IDS / IPS`**, the button said **`ARM IDS`**, and
+the console printed **`IDS online`**. Under that label the code polls the local
+TCP table every two seconds, reads connection metadata only, captures no
+packets, and takes no action unless the operator blocks an address. `IPS` was
+the clear overclaim: an IPS prevents traffic, and this has no enforcement path
+except an explicit, TTL-bound host-firewall block. `IDS` was generous:
+intrusion detection implies a traffic or event source and real detection
+logic, not a sampled socket table with a handful of heuristics.
+
+The behaviour did not need to change. The label did. The console now says:
+
+- **HOST MONITOR** in the navigation and the status chip,
+- **ARM MONITOR** on the button and **`Host monitor online`** in the console,
+- **BLOCK** and **containment** for the firewall action,
+- one line under the heading: *heuristic, read-only, not an IDS/IPS; it samples
+  the TCP table and takes no action unless you block an address.*
+
+Compatibility was kept deliberately. The action is still `watch`, the view id is
+still `ids`, the journal is still `state\ips-journal.json`, and firewall rules
+still use the `NetTruder-IPS-` prefix so existing rules can be found and
+released. Those are identifiers, not capability claims. Historical entries in
+`research\BLOCKED-TESTS.md` keep their original wording and carry a naming note
+rather than being rewritten.
+
+The lesson is the same one the self-check enforces: a name is a claim, and a
+claim that the code cannot back is a defect even when the code works. The
+question to ask of any label is not "is it impressive?" but "could I defend this
+sentence to someone whose network it is?"
 
 

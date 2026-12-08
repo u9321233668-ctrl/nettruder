@@ -29,8 +29,8 @@
     </div>
     <div class="chips">
       <span class="chip" id="chipEngine"><i class="led"></i><b>ENGINE</b><span id="chipEngineTxt">IDLE</span></span>
-      <span class="chip" id="chipMonitor"><i class="led"></i><b>IDS</b><span id="chipMonitorTxt">STANDBY</span></span>
-      <span class="chip" id="chipIps"><i class="led"></i><b>IPS</b><span id="chipIpsTxt">DISARMED</span></span>
+      <span class="chip" id="chipMonitor"><i class="led"></i><b>MONITOR</b><span id="chipMonitorTxt">STANDBY</span></span>
+      <span class="chip" id="chipIps"><i class="led"></i><b>BLOCK</b><span id="chipIpsTxt">DISARMED</span></span>
     </div>
     <div class="topright">
       <button id="btnHelp" class="helpbtn" type="button" title="Open the guided tour and onboarding">GUIDE</button>
@@ -51,7 +51,7 @@
         <button class="nav" data-view="triage"><span class="navi">06</span><span class="navt">TRIAGE</span></button>
         <button class="nav" data-view="av"><span class="navi">07</span><span class="navt">EXPOSURE</span></button>
         <button class="nav" data-view="data"><span class="navi">08</span><span class="navt">DATA</span></button>
-        <button class="nav" data-view="ids"><span class="navi">09</span><span class="navt">IDS / IPS</span></button>
+        <button class="nav" data-view="ids"><span class="navi">09</span><span class="navt">HOST MONITOR</span></button>
         <button class="nav" data-view="terminal"><span class="navi">10</span><span class="navt">TERMINAL</span></button>
         <button class="nav" data-view="posture"><span class="navi">11</span><span class="navt">POSTURE</span></button>
         <button class="nav" data-view="processes"><span class="navi">12</span><span class="navt">PROCESSES</span></button>
@@ -132,10 +132,10 @@
         <div class="card detail" id="hostDetail"><span class="micro">SELECT A HOST ROW FOR DETAIL</span></div>
       </div>
 
-      <!-- ============================ IDS / IPS ============================ -->
+      <!-- ============================ HOST MONITOR ============================ -->
       <div class="view" id="view-ids">
         <div class="row actions">
-          <button id="btnWatch" class="btn primary">ARM IDS</button>
+          <button id="btnWatch" class="btn primary">ARM MONITOR</button>
           <button id="btnWatchStop" class="btn danger">DISARM</button>
           <button id="btnIdsTaskMgr" class="mini">TASK MANAGER</button>
           <button id="btnIdsFirewall" class="mini">FIREWALL</button>
@@ -143,13 +143,14 @@
           <div class="grow"></div>
           <span class="micro" id="watchState">STANDBY</span>
         </div>
+        <div class="hint">Heuristic, read-only host monitor. Not an IDS/IPS: it samples the local TCP table, does not inspect packets, and takes no action unless you explicitly block an address.</div>
 
         <div class="split">
           <div class="card grow">
             <div class="cardhead"><span>ALERT STREAM</span><span class="micro" id="alertCount">0 EVENTS</span></div>
             <div class="scroll" id="alertScroll">
               <div id="alertList" class="alertlist"></div>
-              <div class="empty" id="alertEmpty">NO ALERTS // ARM THE IDS TO START MONITORING</div>
+              <div class="empty" id="alertEmpty">NO ALERTS // ARM THE MONITOR TO START WATCHING</div>
             </div>
           </div>
 
@@ -160,7 +161,7 @@
               <div class="empty small" id="blockEmpty">NO ACTIVE BLOCKS</div>
               <button id="btnRelease" class="btn danger small wide">RELEASE ALL</button>
               <button id="btnBlockFirewall" class="btn small wide">FIREWALL CONSOLE</button>
-              <div class="hint">Rules are named <b>NetTruder-IPS-*</b> and carry an expiry. Nothing else in the firewall is touched.</div>
+              <div class="hint">Rules are named <b>NetTruder-IPS-*</b> (a legacy prefix) and carry an expiry. Nothing else in the firewall is touched.</div>
             </div>
           </div>
         </div>

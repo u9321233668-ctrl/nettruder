@@ -1,11 +1,11 @@
 <#
     NetTruder 1.1.0
-    Network sweep + host-based IDS + reversible IPS + local ops terminal for Windows.
+    Network sweep + host monitor + reversible containment + local ops terminal for Windows.
 
     Safety model
     -------------
     * Read-only by default. Nothing is blocked or changed unless you ask for it.
-    * IPS uses only its own firewall rules, prefixed "NetTruder-IPS-". It never
+    * Containment uses only its own firewall rules, prefixed "NetTruder-IPS-". It never
       edits profiles, services, Defender, Windows Update or existing rules.
     * Every rule carries an expiry and is removed automatically.
     * Never blocks the local machine, its default gateway, or its DNS servers.
@@ -881,7 +881,7 @@ foreach ($s in 'InprocServer32','LocalServer32') {
                 'If the process is a browser, verify the destinations are browser CDN or telemetry endpoints before escalating. Browser fan-out is common and is scored lower for that reason.',
                 'If it is not a browser, treat the host as a possible scanner or worm and check peer logs for 5140/5145, 4624 type 3 and 7045.',
                 'Capture the destination list and command line, then decide whether the host should be isolated.',
-                'Keep the FANOUT and LATERAL_FANOUT rules armed; tune a documented exception rather than disabling the IDS.'
+                'Keep the FANOUT and LATERAL_FANOUT rules armed; tune a documented exception rather than disabling the monitor.'
             )
             $native = 'taskmgr.exe'
         }
@@ -891,7 +891,7 @@ foreach ($s in 'InprocServer32','LocalServer32') {
                 'Identify the process that owns the repeating sessions and the destination.',
                 'Confirm whether the destination and cadence are expected for an approved application.',
                 'Collect a packet capture or firewall log if policy allows, and compare the cadence across reboots.',
-                'Do not disable the IDS. If the traffic is sanctioned, create a documented, scoped exception.'
+                'Do not disable the monitor. If the traffic is sanctioned, create a documented, scoped exception.'
             )
             $native = 'resmon.exe'
         }
@@ -899,7 +899,7 @@ foreach ($s in 'InprocServer32','LocalServer32') {
             $title = 'Admin tool egress'
             $steps = @(
                 'Capture the command line and destination from the alert detail.',
-                'Inspect the process tree and check the endpoint product log before calling this an IDS miss or a block.',
+                'Inspect the process tree and check the endpoint product log before calling this a monitor miss or a block.',
                 'A signed system host used outside its normal role is proxy execution. Treat the parent image and arguments as the signal.',
                 'Block the destination at the firewall only with authorisation, and keep the endpoint control in place.'
             )
@@ -1002,8 +1002,8 @@ function Invoke-Watch {
         if ([int]::TryParse($lp.Trim(), [ref]$n)) { $lateralPorts += $n }
     }
     if ($lateralPorts.Count -eq 0) { $lateralPorts = @(135, 139, 445, 3389, 5985, 5986, 22) }
-    Write-Evt 'log' 'ok' ("IDS online - poll {0}s - {1} listener rules - {2} remote-port rules - {3} admin-tool egress rules - ruleset {4}" -f $IntervalSec, $listenMap.Count, $remoteMap.Count, $egressMap.Count, $rules.version)
-    Write-Audit 'watch' 'IDS monitor started' @{ ruleset = $rules.version; egressRules = $egressMap.Count }
+    Write-Evt 'log' 'ok' ("Host monitor online - poll {0}s - {1} listener rules - {2} remote-port rules - {3} admin-tool egress rules - ruleset {4}" -f $IntervalSec, $listenMap.Count, $remoteMap.Count, $egressMap.Count, $rules.version)
+    Write-Audit 'watch' 'host monitor started' @{ ruleset = $rules.version; egressRules = $egressMap.Count }
 
     $pidFile = Join-Path $script:Runs ("{0}.pid" -f $RunId)
     try { [IO.File]::WriteAllText($pidFile, "$PID") } catch { }
@@ -1244,16 +1244,16 @@ function Invoke-Watch {
         }
     } finally {
         Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
-        Write-Evt 'log' 'ok' 'IDS monitor disarmed.'
+        Write-Evt 'log' 'ok' 'host monitor disarmed.'
         Write-Evt 'done' 'ok' 'Monitor stopped.' @{ phase = 'watch' }
-        Write-Audit 'watch' 'IDS monitor stopped'
+        Write-Audit 'watch' 'host monitor stopped'
     }
 }
 
 function Invoke-Block {
     param([string]$Ip, [int]$Minutes = 10, [string]$Reason = 'manual', [switch]$Silent)
     if (-not (Test-Admin)) {
-        Write-Evt 'log' 'err' 'IPS needs an elevated session. Relaunch with Launch-Elevated.cmd or as Administrator.'
+        Write-Evt 'log' 'err' 'Blocking needs an elevated session. Relaunch with Launch-Elevated.cmd or as Administrator.'
         return
     }
     $parsed = $null
@@ -1296,8 +1296,8 @@ function Invoke-Block {
     $expires = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + ($Minutes * 60)
     try {
         foreach ($n in $names) { Remove-NetFirewallRule -DisplayName $n -ErrorAction SilentlyContinue }
-        New-NetFirewallRule -DisplayName $names[0] -Direction Inbound -Action Block -RemoteAddress $Ip -Profile Any -Description ("NetTruder IPS: {0}. Expires automatically." -f $Reason) | Out-Null
-        New-NetFirewallRule -DisplayName $names[1] -Direction Outbound -Action Block -RemoteAddress $Ip -Profile Any -Description ("NetTruder IPS: {0}. Expires automatically." -f $Reason) | Out-Null
+        New-NetFirewallRule -DisplayName $names[0] -Direction Inbound -Action Block -RemoteAddress $Ip -Profile Any -Description ("NetTruder containment: {0}. Expires automatically." -f $Reason) | Out-Null
+        New-NetFirewallRule -DisplayName $names[1] -Direction Outbound -Action Block -RemoteAddress $Ip -Profile Any -Description ("NetTruder containment: {0}. Expires automatically." -f $Reason) | Out-Null
     } catch {
         Write-Evt 'log' 'err' ("Firewall rule creation failed: {0}" -f $_.Exception.Message)
         return
@@ -1305,13 +1305,13 @@ function Invoke-Block {
     $journal += [pscustomobject]@{ ip = $Ip; names = $names; createdEpoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); expiresEpoch = $expires; reason = $Reason }
     Save-Journal $journal
     Write-Audit 'block' ("Blocked {0} for {1} minutes ({2})" -f $Ip, $Minutes, $Reason) @{ ip = $Ip; minutes = $Minutes; reason = $Reason }
-    Write-Evt 'log' 'ok' ("IPS blocked {0} for {1} min ({2})" -f $Ip, $Minutes, $Reason)
+    Write-Evt 'log' 'ok' ("Blocked {0} for {1} min ({2})" -f $Ip, $Minutes, $Reason)
     Write-Evt 'blocklist' 'info' '' @{ items = @(Get-Journal) }
 }
 
 function Invoke-Unblock {
     param([string]$Ip)
-    if (-not (Test-Admin)) { Write-Evt 'log' 'err' 'IPS needs an elevated session.'; return }
+    if (-not (Test-Admin)) { Write-Evt 'log' 'err' 'Blocking needs an elevated session.'; return }
     $journal = @(Get-Journal)
     $keep = @(); $hit = $null
     foreach ($it in $journal) {
@@ -1326,13 +1326,13 @@ function Invoke-Unblock {
 }
 
 function Invoke-Release {
-    if (-not (Test-Admin)) { Write-Evt 'log' 'err' 'IPS needs an elevated session.'; return }
+    if (-not (Test-Admin)) { Write-Evt 'log' 'err' 'Blocking needs an elevated session.'; return }
     $journal = @(Get-Journal)
     foreach ($it in $journal) { foreach ($n in @($it.names)) { Remove-NetFirewallRule -DisplayName $n -ErrorAction SilentlyContinue } }
     Remove-NetFirewallRule -DisplayName 'NetTruder-IPS-*' -ErrorAction SilentlyContinue
     Save-Journal @()
-    Write-Audit 'release' 'Released all NetTruder IPS rules'
-    Write-Evt 'log' 'ok' 'All NetTruder IPS rules released.'
+    Write-Audit 'release' 'Released all NetTruder block rules'
+    Write-Evt 'log' 'ok' 'All NetTruder block rules released.'
     Write-Evt 'blocklist' 'info' '' @{ items = @() }
 }
 
@@ -1454,7 +1454,7 @@ function Invoke-Probe {
 
     # Existing IPS state
     $journal = @(Get-Journal)
-    Write-Evt 'posture' 'info' 'NetTruder IPS rules' @{
+    Write-Evt 'posture' 'info' 'NetTruder block rules' @{
         id = 'ips'; state = ("{0} active" -f $journal.Count); sev = 'info'
         detail = $(if ($journal.Count -eq 0) { 'No host blocks are active.' } else { (($journal | ForEach-Object { $_.ip }) -join ', ') })
     }
@@ -5501,7 +5501,7 @@ function Show-Status {
             if ($alive) { $monitors++ } else { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
         }
     } catch { }
-    Write-Evt 'log' $(if ($monitors -gt 0) { 'ok' } else { 'dim' }) ('Active IDS monitors: {0}' -f $monitors)
+    Write-Evt 'log' $(if ($monitors -gt 0) { 'ok' } else { 'dim' }) ('Active host monitors: {0}' -f $monitors)
 
     $rules = Get-Rules
     Write-Evt 'ruleset' 'info' '' @{
@@ -5514,7 +5514,7 @@ function Show-Status {
     Invoke-Expire -Quiet
     $journal = @(Get-Journal)
     Write-Evt 'blocklist' 'info' '' @{ items = $journal }
-    Write-Evt 'log' 'dim' ('Active IPS blocks: {0}' -f $journal.Count)
+    Write-Evt 'log' 'dim' ('Active blocks: {0}' -f $journal.Count)
     Write-Evt 'done' 'ok' 'Status ready.' @{ phase = 'status' }
 }
 

@@ -13,7 +13,7 @@
       "method": "Remote file copy",
       "risk": "high",
       "abuse": "Uses SMB admin shares (ADMIN$, C$, IPC$) to copy a file to a remote host and then start it through a service, task or WMI. A worm repeats this across every reachable peer.",
-      "probe": "Inventory only. The IDS fan-out and lateral heuristics watch the network side.",
+      "probe": "Inventory only. The monitor's fan-out and lateral heuristics watch the network side.",
       "telemetry": [
         "4688 process creation for net.exe, xcopy.exe, robocopy.exe",
         "Sysmon 1 process create",
@@ -46,7 +46,7 @@
         "Block inbound SMB from client subnets at the host firewall and at the switch ACL.",
         "Remove local admin rights from day-to-day accounts.",
         "Alert on 5140/5145 share access to ADMIN$ or C$ from a workstation account.",
-        "Keep the IDS FANOUT and LATERAL_FANOUT rules armed; they name the process and the peer list."
+        "Keep the monitor's FANOUT and LATERAL_FANOUT rules armed; they name the process and the peer list."
       ]
     },
     {

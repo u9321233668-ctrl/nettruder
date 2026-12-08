@@ -1,7 +1,7 @@
 /* ==========================================================================
    NETTRUDER // OPS CONSOLE - JScript (ES5) for Windows Script Host / mshta
    --------------------------------------------------------------------------
-   Front end only. All scan, IDS, IPS and shell work happens in
+   Front end only. All scan, monitor, blocking and shell work happens in
    engine\NetTruder.ps1. This file launches the engine hidden, tails its
    NDJSON event stream, and renders the result.
    ========================================================================== */
@@ -1667,7 +1667,7 @@ function renderResearchDetail() {
   if (t.netWatch) {
     h.push('<div class="resdli">' + esc(t.netWatch) + '</div>');
     h.push('<div class="resdnet"><b>EGRESS PORTS</b> ' + esc(t.netPorts || 'any') + '</div>');
-    h.push('<div class="resdwhy">The IDS flags an alert named EGRESS_' + esc(String(t.host || '').toUpperCase())
+    h.push('<div class="resdwhy">The monitor flags an alert named EGRESS_' + esc(String(t.host || '').toUpperCase())
       + ' when this process opens an outbound session, and records the command line if it can read it.</div>');
   } else {
     h.push('<div class="resdli dim">No egress rule for this host.</div>');
@@ -2035,7 +2035,7 @@ function showElevationRemedy(e) {
 function alertEvidence(a) {
   if (!a) { return null; }
   return {
-    is: 'A local, rule-based IDS alert: ' + (a.id || 'an unnamed rule')
+    is: 'A local, rule-based monitor alert: ' + (a.id || 'an unnamed rule')
       + ' matched while the monitor was armed. It records what the rule observed in '
       + 'connection metadata, not a confirmed intrusion.',
     suggests: 'The rule fired because: ' + (a.detail || a.title || 'the matched condition')
@@ -6227,7 +6227,7 @@ function renderClaim() {
 /* ------------------------------- onboarding ----------------------------- */
 var VIEW_HINTS = {
   sweep: 'Start here. Derive the local subnet, run a sweep, then select a host and open a finding for remediation.',
-  ids: 'IDS/IPS shows alerts and posture. The REMEDY card separates what an alert is, what it suggests, what it cannot prove and what to collect next. Control rows are clickable: they enable, harden or open native UI. NetTruder never turns a control off.',
+  ids: 'HOST MONITOR shows alerts and posture. The REMEDY card separates what an alert is, what it suggests, what it cannot prove and what to collect next. Control rows are clickable: they enable, harden or open native UI. NetTruder never turns a control off.',
   flow: 'The flow map is read-only. Boxes are processes and remote endpoints; lines are parent links and connections. Click a box for its command line.',
   web: 'Enter a loopback or private URL for a passive check. Public hosts need the explicit opt-in. The graph is inferred from the response.',
   code: 'Point this at a source folder for a static review. Kernel source review and the static WinDbg guide are read-only; files are never run. PROGRAMMING BASICS names the eight reading questions behind every rule, and WORKED EXAMPLE reads one real NT-CODE-036 finding end to end.',
@@ -6510,10 +6510,10 @@ function abortRun() {
 }
 
 function armIds() {
-  if (S.monitor) { pushConsole('warn', 'IDS already armed.', 'watch'); return; }
+  if (S.monitor) { pushConsole('warn', 'Monitor already armed.', 'watch'); return; }
   el('btnWatch').disabled = true;
   el('watchState').innerHTML = 'ARMING';
-  pushConsole('ok', 'Arming IDS monitor.', 'watch');
+  pushConsole('ok', 'Arming host monitor.', 'watch');
   startStream('watch', 'watch', {
     IntervalSec: 2,
     AutoBlock: el('chkAutoBlock').checked,
@@ -6527,7 +6527,7 @@ function disarmIds() {
     writeText(S.runs + '\\' + st.id + '.stop', '1');
     pushConsole('warn', 'Disarm requested.', 'watch');
   } else {
-    pushConsole('dim', 'IDS is not running.', 'watch');
+    pushConsole('dim', 'Monitor is not running.', 'watch');
   }
 }
 
@@ -6547,7 +6547,7 @@ function unblockIp(ip) {
 }
 
 function releaseAll() {
-  if (!confirm('Release every NetTruder IPS rule?')) { return; }
+  if (!confirm('Release every NetTruder block rule?')) { return; }
   startStream('ctl', 'release', {});
 }
 
@@ -7755,7 +7755,7 @@ function init() {
     pushConsole('err', 'Engine not found at ' + S.engine, 'boot');
   } else {
     pushConsole('ok', 'NETTRUDER ' + S.version + ' online', 'boot');
-    pushConsole('dim', 'Read-only by default. IPS rules are prefixed NetTruder-IPS- and expire automatically.', 'boot');
+    pushConsole('dim', 'Read-only by default. Block rules are prefixed NetTruder-IPS- (legacy name) and expire automatically.', 'boot');
   }
 
   var sub = localSubnet();

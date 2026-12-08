@@ -1,4 +1,4 @@
-# Regression test for the IDS beacon heuristic.
+# Regression test for the host monitor beacon heuristic.
 #
 # Compares the legacy rule (>=6 sessions inside 150 s) with the gap-based rule
 # in engine\NetTruder.ps1 against synthetic sequences. Read-only: it starts no

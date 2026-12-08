@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem NetTruder - elevated launcher. IPS (firewall) actions need administrator.
+rem NetTruder - elevated launcher. Block (firewall) actions need administrator.
 net session >nul 2>&1
 if %errorlevel%==0 goto run
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"

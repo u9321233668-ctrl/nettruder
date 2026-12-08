@@ -39,7 +39,7 @@ Five rules govern every module.
 | Capability | Default | Boundary |
 |---|---|---|
 | Sweep, inventory, read-only views | On demand | Private targets only in the UI; `-AllowPublic` is CLI-only and never set by the console |
-| IDS monitor | Off | `ARM IDS` polls the local TCP table; no packets captured |
+| Host monitor | Off | `ARM MONITOR` polls the local TCP table; no packets captured |
 | Temporary firewall block | Off | Explicit `BLOCK`; 10-minute default TTL; destination and count guards; `RELEASE ALL` removes NetTruder rules only |
 | Local shell | On demand | `cmd.exe /d /s /c`, 900-second cap, every command line audit-logged |
 | Process termination | Off | Confirmation dialog, audit entry and a refusal list for core processes |
@@ -66,7 +66,7 @@ Five rules govern every module.
 | `NetTruder-Resume.cmd` | Starts the newest request the console saved (or a named one) and prints its events. Used for the manual hand-off. |
 | `NetTruder-Agent.ps1`, `NetTruder-Agent.cmd` | Operator-started request watcher. Runs each new request the console writes and refreshes a heartbeat the console checks. Not a service; runs only while its window is open. |
 | `engine/NetTruder.ps1` | The engine. Reads a request, performs one action, writes events to an NDJSON file. |
-| `engine/rules.json` | Listener, remote-port and admin-tool egress rules used by IDS/IPS. |
+| `engine/rules.json` | Listener, remote-port and admin-tool egress rules used by the host monitor. |
 | `research/` | Defensive catalogs, reports, the source-only HEVD study lab and its helper. |
 | `browser-extension/` | Read-only MV3 browser extension. No network code and no automatic bridge. |
 | `%LOCALAPPDATA%\NetTruder\` | Runtime data: request files, event streams, stop files, state, audit and lab reports. |
@@ -106,7 +106,7 @@ Five rules govern every module.
    and ends the run. Expiry of temporary blocks is also checked at engine start,
    on every status call and on a 60-second UI timer, so a crashed console cannot
    leave a permanent block behind.
-6. State changes that must outlive a run go to `state\` (IPS journal, onboarding
+6. State changes that must outlive a run go to `state\` (block journal, onboarding
    answers, triage decisions). A dated NDJSON file under `audit\` records monitor
    start/stop, alerts, blocks, releases, expiries, scan summaries, posture
    probes, process inventories, terminations, coverage inventories and every
@@ -415,9 +415,9 @@ findings. `PURGE OLD DATA` is a preview by default; it needs both `-Yes` and
 `-AckRisk` and is limited to NetTruder-owned runs, snapshots and optionally old
 audit files. Personal files are never in scope.
 
-### 09 - IDS / IPS
+### 09 - HOST MONITOR
 
-`ARM IDS` starts a host-based monitor that polls the local TCP table every two
+`ARM MONITOR` starts a read-only host monitor that polls the local TCP table every two
 seconds. It raises alerts for high-risk listeners, established sessions to
 flagged ports, beacon-like cadence, fan-out and admin-tool egress. Beacon and
 fan-out findings are triage context, not proof of C2; browsers have a higher
@@ -427,6 +427,9 @@ so slow and fast regular cadences are both visible; the fast band is low
 severity because chatty pollers exist. Admin-tool egress rules are
 process-keyed and, when they fire, the engine reads the live command line so the
 operator sees context rather than only a socket.
+
+It is not an IDS or IPS: it reads connection metadata, does not capture packets,
+and takes no action unless you explicitly block an address.
 
 `xwizard.exe` gets a second, object-aware pass. The host is signed Microsoft
 code, so the engine does not alert on the name alone. When a new `xwizard`
@@ -461,7 +464,7 @@ every NetTruder rule; other firewall rules are untouched. `DISARM` stops the
 monitor. `AUTO-BLOCK HIGH` is off by default and, when enabled, blocks only
 high-severity public peers for 10 minutes.
 
-The IPS refuses local machine, gateway, DNS servers, loopback, multicast,
+Blocking refuses local machine, gateway, DNS servers, loopback, multicast,
 broadcast, reserved and `0.x` addresses, private peers without explicit
 confirmation, and more than 30 simultaneous blocks. TTL is clamped to 1-240
 minutes.

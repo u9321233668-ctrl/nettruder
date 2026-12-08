@@ -17,6 +17,11 @@ measured probe run.
 - Products registered on the host: Windows Defender and McAfee
 - Related docs: `RESEARCH.md` section 4 and section 10.4, `research/README.md`
 
+> Naming note: entries below were written when the console's observation
+> module was labelled "IDS / IPS". It is now **HOST MONITOR**, and blocking is
+> presented as **containment**. The old words in historical entries are kept as
+> written; no test result changed.
+
 ---
 
 ## 1. Summary

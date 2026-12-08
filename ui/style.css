@@ -526,7 +526,7 @@ input, select, button { font-family: inherit; }
 .card.detail .dt b { color: #35f0a0; font-weight: 600; }
 .card.detail .sep { color: #2b3d48; margin: 0 8px; }
 
-/* ---------- IDS split ---------- */
+/* ---------- host monitor split ---------- */
 .split { display: flex; flex: 1 1 auto; min-height: 0; }
 .split.grow { min-height: 180px; }
 .split .card { margin-bottom: 0; }

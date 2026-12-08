@@ -1,4 +1,4 @@
-# Regression test for the IDS fan-out threshold.
+# Regression test for the host monitor fan-out threshold.
 #
 # The engine gives browsers a higher distinct-host count because CDN, update and
 # telemetry traffic is expected. That rule used to be documented but not read:

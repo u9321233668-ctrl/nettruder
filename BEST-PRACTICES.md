@@ -16,7 +16,7 @@ credential access or persistence anywhere in the folder.
 
 ## Read this first
 
-- **Read-only by default.** Scanning, the posture probe, the IDS and all
+- **Read-only by default.** Scanning, the posture probe, the monitor and all
   analysis views never change the system.
 - **It never weakens security.** It does not touch Defender, the firewall
   profile, Windows Update, services, drivers, scheduled tasks or existing rules.
@@ -32,7 +32,7 @@ credential access or persistence anywhere in the folder.
 - **A block is a positive defensive result.** Never re-run or try to bypass a
   command an endpoint control refused.
 
-If any of that is not what you want, do not run the IPS module.
+If any of that is not what you want, do not use the block feature.
 
 ---
 
@@ -43,7 +43,7 @@ everything an operator does with it.
 
 | Principle | What it means in NetTruder |
 |---|---|
-| Least privilege | Standard user for everything except IPS block/unblock. Admin only when needed. |
+| Least privilege | Standard user for everything except block/unblock. Admin only when needed. |
 | Read-only default | Observation and analysis first; change only on explicit consent. |
 | Do no harm to controls | Defender, firewall, VBS, HVCI, code integrity, Update and logs stay as they are. |
 | Bounded action | `/22` scan cap, 30-block cap, 1-240 minute TTL, 90-process view, 30-second live sample. |
@@ -64,7 +64,7 @@ everything an operator does with it.
    non-private targets unless `-AllowPublic` is passed, and the UI never sets
    that flag; an explicit opt-in is still your responsibility.
 2. **Use the right launcher.** `Launch.cmd` for standard work;
-   `Launch-Elevated.cmd` only when you intend to use IPS. The badge reads `USER`
+   `Launch-Elevated.cmd` only when you intend to block. The badge reads `USER`
    or `ADMIN` so you always know the mode.
 3. **Run from a trusted, complete folder.** Keep `NetTruder.hta`,
    `engine\NetTruder.ps1`, `engine\shim.vbs` and the `research\` catalogs
@@ -97,7 +97,7 @@ everything an operator does with it.
 | 06 TRIAGE | Decisions stay local; never expect the upstream alert system to be changed. |
 | 07 EXPOSURE | Record blocks as evidence. Do not re-run a blocked action or try to get around it. |
 | 08 DATA | Review the classification first. Purge previews; it deletes only with `-Yes -AckRisk` and only NetTruder-owned data. |
-| 09 IDS / IPS | Arm the IDS for detection. Use BLOCK only for a real containment need; it is TTL-bound. Leave **AUTO-BLOCK HIGH** off unless you accept its behaviour. Read the REMEDY evidence card: an alert is a rule match, not compromise, and the monitor only saw traffic while armed. |
+| 09 HOST MONITOR | Arm the monitor for triage. Use BLOCK only for a real containment need; it is TTL-bound. Leave **AUTO-BLOCK HIGH** off unless you accept its behaviour. Read the REMEDY evidence card: an alert is a rule match, not compromise, and the monitor only saw traffic while armed. |
 | 10 TERMINAL | Treat it as a normal shell with your account's full power. Every command is audited. It is not a sandbox. |
 | 11 POSTURE | Report, do not remediate. Open the native Windows tool for any change and apply it through your change process. **IDENTITY INVENTORY** is a capped census of services, tasks, Run keys and WMI event filters, not a detection: pair each row with an owner, a signed binary, a documented change and a recent event. |
 | 12 PROCESSES | Read-only until KILL. KILL is containment for a suspicious user-mode process, with confirmation and audit. |
@@ -210,7 +210,7 @@ A sound remediation follows the same order every time:
    also stop a legitimate tool.
 4. **Test in audit or monitor mode first.** AppLocker, WDAC and Defender ASR
    should observe before they enforce. Review the events, then move to block
-   mode. That applies to preventive policy; the IPS is explicit, temporary
+   mode. That applies to preventive policy; blocking is explicit, temporary
    containment, not a preventive policy change.
 5. **Use the native management path.** Group Policy, Intune, `secpol.msc` or the
    product console. NetTruder copies steps to the clipboard; reading, pasting
@@ -268,7 +268,7 @@ Group Policy, your management tooling or the native Windows UI.
 | Module logging / transcription | Enabled where appropriate | Adds complementary PowerShell visibility. |
 | AMSI, AppLocker / WDAC, ASR | Enabled per policy | Prevents or blocks malicious execution and script abuse. |
 | Defender real-time and signatures | On and current | Two AV products may be registered; report raw state and interpret it. |
-| Firewall profiles | On | NetTruder creates only its own expiring IPS rules. |
+| Firewall profiles | On | NetTruder creates only its own expiring block rules. |
 | SMBv1 | Disabled | Removes a legacy lateral-movement path. |
 | RDP inbound | Restricted / disabled unless needed | Reduces exposed management surface. |
 | BitLocker and Windows Update | On / current | Protects data at rest and closes known vulnerabilities. |
@@ -291,12 +291,12 @@ framework. A light mapping helps place the tool in a programme.
 |---|---|
 | NIST CSF - Identify | SWEEP, NETWORK, AUDIT and the research catalogs inventory hosts, flows, owners and coverage gaps. |
 | NIST CSF - Protect | POSTURE reporting, hardening guidance, read-only defaults and least privilege support safe configuration. |
-| NIST CSF - Detect | IDS alerts, web-risk findings, code-audit findings and research coverage gaps surface issues. |
-| NIST CSF - Respond | TTL-bound IPS containment, process KILL, triage decisions and exposure records support response. |
+| NIST CSF - Detect | Monitor alerts, web-risk findings, code-audit findings and research coverage gaps surface issues. |
+| NIST CSF - Respond | TTL-bound containment, process KILL, triage decisions and exposure records support response. |
 | NIST CSF - Recover | Reversible blocks, backed-up edits and clear audit records help restore a known state. |
 | CIS Controls - Inventory | Asset and software inventories via sweep, process and network views. |
 | CIS Controls - Protective controls | Guidance for command-line auditing, script logging, ASR, application control and firewall posture. |
-| CIS Controls - Logging and monitoring | NDJSON audit log, IDS, PS LOGGING readout and evidence-based findings. |
+| CIS Controls - Logging and monitoring | NDJSON audit log, monitor, PS LOGGING readout and evidence-based findings. |
 | CIS Controls - Incident response | Local triage, containment actions and the observed-block register. |
 
 Treat this as orientation, not an attestation.
@@ -307,7 +307,7 @@ Treat this as orientation, not an attestation.
 
 1. **Baseline:** POSTURE, then RESEARCH coverage inventory. Record the report.
 2. **Discover:** SWEEP authorised ranges; review PROCESS FLOW and NETWORK.
-3. **Watch:** ARM IDS during a change window or incident watch; review alerts
+3. **Watch:** ARM MONITOR during a change window or incident watch; review alerts
    with REMEDY rather than reflexively blocking.
 4. **Assess:** PASSIVE WEB RISK on your own services; CODE AUDIT on local
    source; KERNEL REVIEW and the static KERNEL DBG guide for source-only
@@ -333,7 +333,7 @@ Treat this as orientation, not an attestation.
   never does this; neither should a cleanup script you run alongside it.
 - Building, signing, installing or loading the HEVD study driver, sending an
   IOCTL, or enabling live kernel debugging for a source-only review.
-- Leaving elevated IPS blocks in place; TTL and `RELEASE ALL` exist for a
+- Leaving elevated block rules in place; TTL and `RELEASE ALL` exist for a
   reason.
 - Running the terminal as a sandbox. It has the full power of the launching
   account.
@@ -391,7 +391,7 @@ Run the full console on one authorised lab or admin workstation where the
 launch chain is already permitted. It does not need to run on every hardened
 endpoint. Keep the folder complete (`NetTruder.hta`, `engine\NetTruder.ps1`,
 `engine\shim.vbs`, `research\` catalogs), use `Launch.cmd` for normal work and
-`Launch-Elevated.cmd` only when IPS is intended. The value is the repeatable
+`Launch-Elevated.cmd` only when blocking is intended. The value is the repeatable
 inventory and evidence this one host produces.
 
 ### Path 2 - Treat the block as an acceptance test
@@ -530,8 +530,8 @@ T1218.005, and Microsoft's *Understand App Control script enforcement*.
 ## Limits
 
 - Connect scan only; no SYN scan, no OS fingerprinting, no packet capture.
-- IPv4 only for blocking; no inline IPS and no remote agents.
-- IDS polls the TCP table every two seconds; fast cadences cannot be resolved.
+- IPv4 only for blocking; no inline prevention and no remote agents.
+- The monitor polls the TCP table every two seconds; fast cadences cannot be resolved.
 - Beacon, fan-out and flow findings are triage signals, not proof.
 - Research scores telemetry coverage, not exploitability.
 - Code, kernel-source and WinDbg material is static; NetTruder does not execute
