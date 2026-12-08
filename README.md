@@ -121,6 +121,12 @@ in the top-right reads `USER` or `ADMIN` so you always know which mode you are i
 The launcher is `NetTruder.hta`, the engine is `engine\NetTruder.ps1`, and the
 lab script is `research\Test-NetTruderPosture.ps1`.
 
+On a host that has already refused the console's own `mshta -> powershell`
+spawn (`state\launch-blocked.txt` exists), `Launch.cmd` and `Launch-Elevated.cmd`
+start `NetTruder-Agent.cmd` in its own visible window first, then open the
+console. That is the normal path on such a host; leave the agent window open
+while you work and close it when you are done.
+
 NetTruder sizes and centres its window once at launch, then never resizes it
 again. The module list scrolls inside the left rail; the scope/response block,
 version footer and status bar stay pinned on screen. Maximise or restore the
@@ -177,7 +183,9 @@ file, starts the engine in your normal user context, and the console shows the
 events in the usual panels. While the agent runs it refreshes
 `%LOCALAPPDATA%\NetTruder\agent.heartbeat`; the console checks that heartbeat and,
 when it is fresh, skips its own refused `mshta -> powershell` launch instead of
-printing `Engine launch blocked`.
+printing `Engine launch blocked`. On a host with a recorded refusal, `Launch.cmd`
+starts this agent window for you, so the two-step start is only needed when you
+run the console some other way.
 
 The agent is not a service, scheduled task, autostart entry or registry change.
 It runs only while that one window is open and stops with Ctrl+C or

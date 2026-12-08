@@ -90,7 +90,9 @@ Five rules govern every module.
    recorded in `state\launch-blocked.txt`, so later clicks go straight to the
    hand-off instead of tripping the same endpoint rule again. If the operator
    starts `NetTruder-Agent.cmd` once, the console sees its heartbeat and queues
-   each request for the agent instead of attempting the refused spawn.
+   each request for the agent instead of attempting the refused spawn. On such a
+   host `Launch.cmd` starts that visible agent window first, so the operator does
+   not have to remember a second file.
    `shim.vbs` remains for WSH-enabled hosts and the CLI. The hidden window and
    per-process execution-policy flag are launch characteristics, not
    machine-wide changes. Disabling WSH or blocking `mshta` is sound host

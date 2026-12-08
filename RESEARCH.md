@@ -1244,7 +1244,10 @@ a different type, even in a distant part of the script.
 The limit is explicit: this only helps while the agent window is open, and the
 console and agent must run at the same integrity level (start both elevated or
 both normal). It does not make the endpoint permit `mshta -> powershell`; it
-removes the need to repeat the hand-off by hand.
+removes the need to repeat the hand-off by hand. Since 2026-12-08 the launchers
+do the second step themselves: when `state\launch-blocked.txt` exists,
+`Launch.cmd` and `Launch-Elevated.cmd` open the visible agent window before the
+console, so a host that has refused the spawn still starts with one double-click.
 
 ### 15.10 The endpoint has a name for the block: realprotect.suspectmshta (2026-12-07)
 
