@@ -1600,6 +1600,17 @@ input, select, button { font-family: inherit; }
 .flowlegend .fl.med { color: #ffd18a; }
 .flowlegend .fl.low { color: #9adcfb; }
 .flowlegend .fl.note { color: #4e6470; letter-spacing: 0; }
+.flowwarn {
+  flex: 0 0 auto;
+  margin: 0 0 6px 0;
+  padding: 5px 9px;
+  border-left: 2px solid #ffb020;
+  background: rgba(255, 176, 32, 0.05);
+  color: #d9b678;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
 .card.flowside { width: 360px; flex: 0 0 360px; }
 .card.flowside > .scroll { padding: 7px; }
 .card.flowside .cardhead { flex: 0 0 26px; height: 26px; }

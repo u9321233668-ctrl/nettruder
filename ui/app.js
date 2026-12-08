@@ -2544,6 +2544,16 @@ function renderFlow() {
   var m = S.flow.meta || {};
   if (el('flowCount')) { el('flowCount').innerHTML = S.flow.nodes.length + ' NODES / ' + S.flow.edges.length + ' EDGES'; }
   if (el('flowFindCount')) { el('flowFindCount').innerHTML = String(S.flow.findings.length); }
+  var fw = el('flowWarn');
+  if (fw) {
+    if (m.tunnel) {
+      fw.style.display = '';
+      fw.innerHTML = 'TUNNEL PATH // public flows use ' + esc(m.tunnel) + ' - an open port or ESTABLISHED may be the tunnel answering, not the remote host.';
+    } else {
+      fw.style.display = 'none';
+      fw.innerHTML = '';
+    }
+  }
   var svg = el('flowSvg');
   if (svg) {
     var filter = el('flowFilter') ? el('flowFilter').value : '';

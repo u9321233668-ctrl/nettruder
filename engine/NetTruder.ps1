@@ -367,6 +367,29 @@ function Get-ServiceName {
     return ''
 }
 
+# A tunnel or proxy adapter completes TCP handshakes on the host's behalf, so a
+# public endpoint can look 'Established' and every port can look open even when
+# the far side never agreed. Detect that path before the flow map is trusted.
+function Get-TunnelPath {
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($probe in @('1.1.1.1', '8.8.8.8', '93.184.216.34')) {
+        try {
+            $r = Find-NetRoute -RemoteIPAddress $probe -ErrorAction Stop | Select-Object -First 1
+            $idx = [int]$r.InterfaceIndex
+            if ($idx -le 0) { continue }
+            $a = Get-NetAdapter -InterfaceIndex $idx -ErrorAction SilentlyContinue
+            if (-not $a) { continue }
+            $txt = [string]$a.Name + ' ' + [string]$a.InterfaceDescription
+            if ($txt -match '(?i)tunnel|vpn|wireguard|wintun|\btap\b|proton|openvpn|nord|express|tailscale|zerotier|warp|proxy') {
+                $line = [string]$a.Name
+                if ($a.InterfaceDescription) { $line += ' (' + [string]$a.InterfaceDescription + ')' }
+                if (-not $names.Contains($line)) { [void]$names.Add($line) }
+            }
+        } catch { }
+    }
+    return (@($names) -join '; ')
+}
+
 function Get-PortSeverity {
     param([int]$Port)
     if ($Port -in @(23, 21, 5900, 445, 3389)) { return 'high' }
@@ -3569,6 +3592,10 @@ function Invoke-Flow {
     param([int]$Limit = 240)
     Write-Audit 'flow' 'Process tree and data-flow map' @{ limit = $Limit }
     Write-Evt 'log' 'dim' 'Collecting process tree, owners and TCP flow (read-only).'
+    $tunnel = Get-TunnelPath
+    if ($tunnel) {
+        Write-Evt 'log' 'warn' ('Public flows are routed through a tunnel adapter (' + $tunnel + '). A completed handshake may be the tunnel answering, not the remote host; public endpoints are not end-to-end evidence.')
+    }
 
     $ownerMap = @{}
     $procRows = @()
@@ -3688,6 +3715,10 @@ function Invoke-Flow {
         })
     }
 
+    if ($tunnel) {
+        & $add 'FLOW-TUNNEL' 'low' ('Public flows use a tunnel: ' + $tunnel) 'Find-NetRoute sends public probes through this adapter, so an open port or an Established state may be the tunnel completing the handshake rather than the far host.' 'Read public endpoints as tunnel observations. For end-to-end port evidence, test from a path without the tunnel, or confirm with the far side. This is an accuracy note, not a finding of compromise.' 'network-path'
+    }
+
     foreach ($r in $order) {
         $op = [int]$r.pid
         $rc = 0
@@ -3744,6 +3775,7 @@ function Invoke-Flow {
         nodes = $nodes.Count; edges = $edges.Count
         connections = @($conns).Count; endpoints = $endpoints.Count
         findings = $findings.Count; high = $high; med = $med; low = $low
+        tunnel = $tunnel
         policy = 'Read-only process and socket inventory. Parent links use the live parent PID; Windows reuses PIDs, so an orphan link is not proof of injection.'
         window = (Get-Date).ToString('s')
     }

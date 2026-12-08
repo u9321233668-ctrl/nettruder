@@ -244,6 +244,14 @@ the process and live TCP tables; nothing is started, changed or ended here.
 `FINDINGS` flags unusual parent/child shapes and many concurrent flows as
 triage context, never as proof of compromise.
 
+The socket table describes this host's end of a connection, not the end-to-end
+path. When a VPN or proxy adapter owns the route to public addresses, the
+tunnel can complete a TCP handshake on the host's behalf, so an open port or an
+`ESTABLISHED` state may describe the tunnel rather than the remote host. The
+flow run checks the route (`Get-TunnelPath`) and, when it finds one, reports a
+`FLOW-TUNNEL` finding, a console warning and a banner above the graph. It is an
+accuracy note, not a finding of compromise, and it changes nothing on the host.
+
 ### 03 - WEB RISK
 
 A passive web posture check using GET and OPTIONS only: response headers, TLS,

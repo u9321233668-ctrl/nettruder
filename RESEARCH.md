@@ -1283,3 +1283,76 @@ exception, or running NetTruder on a host where that chain is already permitted.
 Adding a McAfee exclusion for `mshta`, `powershell.exe` or the NetTruder folder
 is not a fix: it removes the control that produced the evidence.
 
+### 15.11 When L4 lies: the tunnel completes the handshake (2026-12-08)
+
+NetTruder learns about L4 from the local socket table. That table describes the
+host's end of a connection, not the end-to-end path. On this host, with Proton
+VPN up, the gap between those two things is large enough to invert a result.
+
+Four probes were measured from the operator's own machine (PowerShell
+`TcpClient`/`Socket.BeginConnect`, 2.5 s cap, plus `Test-Connection`):
+
+| Probe | Result | Elapsed |
+|---|---|---|
+| `127.0.0.1:135` (control: real listener) | connected | 26 ms |
+| `192.168.0.239:9` (own address, closed port) | `ConnectionRefused` (10061) | 2057 ms |
+| `192.168.0.1:22` (gateway, closed port) | `AccessDenied` (10013) | 0 ms |
+| `192.0.2.1:443` (TEST-NET-1, reserved) | no answer | 3008 ms |
+| `1.1.1.1:9` | **connected** | 134 ms |
+| `8.8.8.8:9` | **connected** | 144 ms |
+| `9.9.9.9:9` | **connected** | 137 ms |
+| `208.67.222.222:9` | **connected** | 120 ms |
+
+Port 9 is `discard`; none of those public resolvers expose it. All four
+"connected" in roughly the tunnel RTT, while `ping 1.1.1.1` reported
+`PingSucceeded: False`. `Find-NetRoute -RemoteIPAddress 1.1.1.1` selected
+`ProTUN` (`Proton VPN Windows Tunnel`, source `10.2.0.2`), and
+`Find-NetRoute -RemoteIPAddress 8.8.8.8` did the same. The tunnel completes the
+TCP handshake on the host's behalf, so the host's socket table reports a state
+the far host never agreed to.
+
+The socket was then held open and inspected through the same API the flow map
+uses (`Get-NetTCPConnection`):
+
+```
+LocalAddress  LocalPort  RemoteAddress  RemotePort  State        OwningProcess
+10.2.0.2      56817      8.8.8.8        9           Established  45372 (powershell.exe)
+```
+
+Unmodified, `Invoke-Flow` would render that as a real endpoint:
+`8.8.8.8:9 · public / tcp/9 / Established`. It is not end-to-end evidence.
+
+The other probes show the complementary failure modes, and the error text and
+timing narrow the layer:
+
+1. **`10061 ConnectionRefused`** - the host answered and no process is listening.
+   Genuine L4 service failure. (The ~2 s delay on a local port is itself a clue:
+   a bare Windows stack refuses in single-digit milliseconds, so a filter is in
+   the path.)
+2. **`10013 AccessDenied` in 0 ms** - an administrative deny, not an absent
+   service. Because the decision arrived faster than a LAN round trip, it was
+   made on this machine (WFP/McAfee), not by the router. L1-L3 to the gateway
+   were already proven by a 2 ms ping and a `Reachable` neighbour entry, so the
+   break is L4 policy.
+3. **No answer for 3 s** - indeterminate. No route, a silent drop, a down host
+   and a filtered port are indistinguishable from the client. A timeout is not
+   a diagnosis.
+
+Consequences for reading NetTruder:
+
+- While a tunnel owns the route, **public** open-port and `Established` results
+  describe the tunnel, not the remote host. LAN results are unaffected.
+- **Absence of an event is not a negative result.** The engine only writes a
+  `port` event inside its open branch, so a refused or silent target leaves no
+  line. Missing evidence is not evidence of absence.
+- The flow map now detects this path (`Get-TunnelPath`) and reports it: a
+  `FLOW-TUNNEL` finding, a `tunnel` field in `flowmeta`, a console warning, and
+  a one-line banner in the flow view. The check is a route inspection, read-only,
+  and changing nothing.
+
+The general rule: before trusting an L4 observation, ask what path it took.
+`Find-NetRoute` answers that in one call, and a 0 ms or ~RTT-constant reply tells
+you whether the answer came from the machine, the tunnel, or the host you meant
+to test.
+
+
