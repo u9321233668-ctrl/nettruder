@@ -65,12 +65,28 @@ function New-Seq([double[]]$Gaps) {
 $rnd = New-Object System.Random(42)
 $randomGaps = @(1..19 | ForEach-Object { [double](1 + $rnd.NextDouble() * 299) })
 
+# Coefficient-of-variation boundaries. Alternating gaps of 71/129 give a mean
+# of 100 and a population sigma of 29, so CV = 0.29 (inside the 0.30 ceiling).
+# 69/131 gives CV = 0.31 (outside it). Both stay well clear of the fast band.
+$cvInside = @(1..8 | ForEach-Object { if ($_ % 2) { 71.0 } else { 129.0 } })
+$cvOutside = @(1..8 | ForEach-Object { if ($_ % 2) { 69.0 } else { 131.0 } })
+
+# A beacon that skips every fourth beat looks jittery: three 10 s gaps then a
+# 20 s gap gives mean 12.5 and CV ~0.35, which is above the ceiling. This case
+# is encoded as "silent" on purpose so the fragility stays visible.
+$skippedFourth = @()
+1..3 | ForEach-Object { $skippedFourth += @(10.0, 10.0, 10.0, 20.0) }
+
 $cases = @(
     @{ Name = 'steady 10 s';      Gaps = @(1..14 | ForEach-Object { 10.0 });              Expect = 'steady'; Note = 'control: both rules should fire' }
     @{ Name = 'slow 60 s (C2)';   Gaps = @(1..19 | ForEach-Object { if ($_ % 2) { 58.0 } else { 62.0 } }); Expect = 'steady'; Note = 'real C2 default: old rule cannot see it' }
+    @{ Name = 'slow 90 s';        Gaps = @(1..19 | ForEach-Object { if ($_ % 2) { 88.0 } else { 92.0 } }); Expect = 'steady'; Note = 'slow, regular cadence still inside the band' }
     @{ Name = 'slow 45 s';        Gaps = @(1..9  | ForEach-Object { 45.0 });              Expect = 'steady'; Note = 'slow but still regular' }
     @{ Name = 'slow 300 s';       Gaps = @(1..6  | ForEach-Object { 300.0 });             Expect = 'steady'; Note = 'one connection every five minutes' }
     @{ Name = 'fast 5 s';         Gaps = @(1..24 | ForEach-Object { 5.0 + (($_ % 3) - 1) * 0.2 }); Expect = 'fast'; Note = 'old mean floor of 8 s excluded it' }
+    @{ Name = 'CV 0.29 (inside)'; Gaps = $cvInside;                                      Expect = 'steady'; Note = 'just inside the 0.30 ceiling' }
+    @{ Name = 'CV 0.31 (outside)'; Gaps = $cvOutside;                                    Expect = 'none';   Note = 'just outside the ceiling: threshold, not accident' }
+    @{ Name = 'skipped 4th beat'; Gaps = $skippedFourth;                                 Expect = 'none';   Note = 'known fragility: a skipped beat pushes CV over 0.30' }
     @{ Name = 'random 1-300 s';   Gaps = $randomGaps;                                    Expect = 'none';   Note = 'false-positive control: jitter must keep it quiet' }
     @{ Name = 'burst then idle';  Gaps = @((1..15 | ForEach-Object { 0.2 }) + 600.0);     Expect = 'none';   Note = 'false-positive control: browser-like burst' }
     @{ Name = 'chatty 1 s poller'; Gaps = @(1..30 | ForEach-Object { 1.0 });              Expect = 'none';   Note = 'false-positive control: below the fast band floor' }
@@ -113,7 +129,7 @@ $rows | Format-Table -AutoSize Sequence, Gaps, Legacy, New, Expected, Result
 $last = @{}
 $base = [datetime]'2026-12-08T00:00:00'
 for ($i = 1; $i -le 899; $i++) {
-    $last[('10.0.{0}.{1}' -f [int]($i / 250), ($i % 250))] = $base.AddSeconds($i)
+    $last[('10.0.{0}.{1}' -f [int][math]::Floor($i / 250), ($i % 250))] = $base.AddSeconds($i)
 }
 $beaconIp = '203.0.113.9'
 $last[$beaconIp] = $base.AddSeconds(5000)   # newest: the one that must not be evicted
@@ -127,6 +143,18 @@ if (-not $lruOk) { $fail++ }
 ""
 "LRU eviction: {0} addresses, {1} evicted, {2} remain, beacon kept: {3}  [{4}]" -f `
     $last.Count, $victims.Count, $remaining, $survives, $(if ($lruOk) { 'ok' } else { 'FAIL' })
+
+# --- LRU at exactly the cap: nothing should be evicted ---
+$capLast = @{}
+for ($i = 1; $i -le 800; $i++) {
+    $capLast[('10.1.{0}.{1}' -f [int][math]::Floor(($i - 1) / 250), (($i - 1) % 250))] = $base.AddSeconds($i)
+}
+$capVictims = @(Get-LruVictims -Last $capLast -Cap 800)
+$capOk = ($capVictims.Count -eq 0) -and ($capLast.Count -eq 800)
+if (-not $capOk) { $fail++ }
+
+"LRU at cap:   {0} addresses, {1} evicted (expected 0)  [{2}]" -f `
+    $capLast.Count, $capVictims.Count, $(if ($capOk) { 'ok' } else { 'FAIL' })
 
 ""
 if ($fail -gt 0) {

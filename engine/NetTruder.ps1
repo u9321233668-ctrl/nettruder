@@ -307,6 +307,22 @@ function Get-LruVictims {
 }
 # endregion beacon-math
 
+# region fanout-math
+# Distinct-host threshold for the fan-out alert. Browsers are expected to reach
+# more hosts because CDN, update and telemetry traffic is normal, so they use a
+# higher count and a lower severity. Kept pure so the regression test can check
+# the threshold without opening a socket.
+function Get-FanoutThreshold {
+    param(
+        [bool]$IsBrowser,
+        [int]$DistinctHosts = 25,
+        [int]$BrowserHosts = 30
+    )
+    if ($IsBrowser -and $BrowserHosts -gt 0) { return $BrowserHosts }
+    return $DistinctHosts
+}
+# endregion fanout-math
+
 function Get-Rules {
     $p = Join-Path $script:EngineDir 'rules.json'
     if (Test-Path -LiteralPath $p) {
@@ -1188,16 +1204,25 @@ function Invoke-Watch {
                         -Title ("Sensitive-port fan-out from {0} to {1} peers" -f $pn, $lateralHosts.Count) `
                         -Detail ("One process opened sessions to {0} peers on sensitive ports ({1}) within {2}s. That is the network shape of SMB, RPC, WinRM or RDP spread, not browser fan-out. Peers: {3}." -f $lateralHosts.Count, $latPorts, $fanout.windowSec, ($sample -join ', ')) `
                         -Proc $pn -Hosts $sample -Ports $latPorts -CooldownSec 600
-                } elseif ($fresh.Count -ge [int]$fanout.distinctHosts) {
-                    $sample = @($fresh.Keys | Sort-Object | Select-Object -First 12)
+                } else {
+                    # Browsers are expected to touch many CDN and telemetry
+                    # endpoints, so they need the higher browserHosts count
+                    # before the low-severity FANOUT fires. Other processes use
+                    # distinctHosts. Both values come from rules.json.
                     $isBrowser = ($browserProcs -contains $pnl)
-                    $sev = [string]$fanout.sev
-                    $detail = ("One process opened sessions to {0} distinct hosts within {1}s. That pattern matches scanning or worm-like spread. Ports: {2}. Hosts: {3}." -f $fresh.Count, $fanout.windowSec, $(if ($portText) { $portText } else { 'n/a' }), ($sample -join ', '))
-                    if ($isBrowser) {
-                        $sev = [string]$fanout.browserSev
-                        $detail = ("Browser fan-out: {0} opened sessions to {1} distinct hosts within {2}s. Browsers commonly contact CDN, update and telemetry endpoints in parallel, so this is scored lower. Confirm the destinations and parent process before escalating. Ports: {3}. Hosts: {4}." -f $pn, $fresh.Count, $fanout.windowSec, $(if ($portText) { $portText } else { 'n/a' }), ($sample -join ', '))
+                    $need = Get-FanoutThreshold -IsBrowser $isBrowser `
+                        -DistinctHosts ([int]$fanout.distinctHosts) `
+                        -BrowserHosts ([int]$fanout.browserHosts)
+                    if ($fresh.Count -ge $need) {
+                        $sample = @($fresh.Keys | Sort-Object | Select-Object -First 12)
+                        $sev = [string]$fanout.sev
+                        $detail = ("One process opened sessions to {0} distinct hosts within {1}s. That pattern matches scanning or worm-like spread. Ports: {2}. Hosts: {3}." -f $fresh.Count, $fanout.windowSec, $(if ($portText) { $portText } else { 'n/a' }), ($sample -join ', '))
+                        if ($isBrowser) {
+                            $sev = [string]$fanout.browserSev
+                            $detail = ("Browser fan-out: {0} opened sessions to {1} distinct hosts within {2}s. Browsers commonly contact CDN, update and telemetry endpoints in parallel, so this is scored lower. Confirm the destinations and parent process before escalating. Ports: {3}. Hosts: {4}." -f $pn, $fresh.Count, $fanout.windowSec, $(if ($portText) { $portText } else { 'n/a' }), ($sample -join ', '))
+                        }
+                        New-Alert -Id 'FANOUT' -Sev $sev -Title ("Fan-out from {0} to {1} hosts" -f $pn, $fresh.Count) -Detail $detail -Proc $pn -Hosts $sample -Ports $portText -CooldownSec 600
                     }
-                    New-Alert -Id 'FANOUT' -Sev $sev -Title ("Fan-out from {0} to {1} hosts" -f $pn, $fresh.Count) -Detail $detail -Proc $pn -Hosts $sample -Ports $portText -CooldownSec 600
                 }
             }
 

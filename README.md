@@ -1127,8 +1127,61 @@ rule for `certutil.exe` matches `certutil`. The optional `ports` string accepts
 single ports and ranges (`80,443,49152-65535`). The rule set ships with 19
 admin-tool entries.
 
+`fanout.distinctHosts` is the count for ordinary processes. A browser from
+`browserProcs` must reach `browserHosts` (30 by default) before the
+low-severity `FANOUT` fires, because CDN, update and telemetry traffic is
+normal. `Get-FanoutThreshold` owns that decision and is covered by
+`tests\fanout-regression.ps1`.
+
 If the file is missing or malformed the engine falls back to empty port lists and
 the default thresholds, so a bad edit degrades the monitor instead of crashing it.
+
+---
+
+## Self-check and regression tests
+
+`tools\selfcheck.ps1` is one command that answers "is the tree still internally
+consistent?" It is read-only: it starts no monitor and touches no network.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\selfcheck.ps1
+```
+
+It checks:
+
+- every shipped PowerShell file parses (`engine`, agent, CLI, `tests`, `tools`);
+- `engine\rules.json` is valid, has the required blocks, keeps every rule entry
+  shaped correctly, and states the same version as this README;
+- every `$beacon.*` and `$fanout.*` key the engine reads exists in the file, and
+  every key in the file is actually read (a declared-but-unread key is a
+  warning, because that is how `browserHosts` went dead);
+- the built-in fallback object carries the same keys as `rules.json`;
+- the beacon bands are reachable: the slow band's history requirement fits
+  inside `historySec`, the fast band does not overlap it, and the fast floor
+  stays above one second;
+- `ui\app.js` parses (node or Python `esprima`, skipped if neither is present)
+  and its event switch covers exactly the kinds the engine emits, apart from
+  documented CLI-only kinds;
+- every `tests\*-regression.ps1` suite passes;
+- the TCP table read is measured after a warm-up, so the 2 s poll budget is a
+  number rather than an assumption.
+
+Exit `0` means no failures; warnings are reported but do not fail the run. Exit
+`1` means at least one check failed, and the failing line says which invariant
+broke.
+
+The two regression suites are synthetic and unit-level:
+
+```powershell
+.\tests\beacon-regression.ps1   # cadence rule: old vs current, plus LRU
+.\tests\fanout-regression.ps1   # browser vs ordinary fan-out threshold
+```
+
+They reproduce the previous rules where a comparison matters, so a "before /
+after" is measured rather than asserted. They do **not** establish
+false-positive or false-negative rates against real traffic. That would need a
+ground-truth corpus, and pretending otherwise would be the same overclaim this
+tool tries to avoid.
 
 ---
 

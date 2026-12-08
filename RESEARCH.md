@@ -180,7 +180,9 @@ The IDS polls `Get-NetTCPConnection` every two seconds.
    least five gaps and 30 minutes of retained history. A separate low-severity
    `BEACON_FAST` covers a regular sub-8 s cadence. This is a *statement about
    timing*, not an attribution.
-4. **Fan-out.** One process touching 25+ distinct hosts inside 60 s.
+4. **Fan-out.** One process touching 25+ distinct hosts inside 60 s. A browser
+   from `browserProcs` needs `browserHosts` (30 by default) because CDN and
+   telemetry fan-out is expected; its alert is low severity either way.
 
 Alerts deduplicate on `(rule, address, process)` with 300/600/900 s cooldowns.
 Memory is bounded: the seen-key table is trimmed at 4,000 entries, and the
@@ -1408,5 +1410,42 @@ and closes between ticks. That is a sampling limit, not a tuning problem; the
 honest fix is an event source (Security 5156 with Filtering Platform auditing,
 Sysmon Event 3, or `pktmon`), which is a policy or install change on the host.
 Until then the rule covers cadence, not every connection.
+
+### 15.13 The self-check found a dead key on its first run (2026-12-08)
+
+`tools\selfcheck.ps1` bundles the checks that were previously remembered by a
+human: parser, `rules.json` shape, config/engine agreement, engine/UI event
+agreement, JavaScript syntax, the regression suites, and a measured TCP-read
+time. It exits non-zero on a failure, so "is it still good?" is a command.
+
+Two things it reported immediately were real.
+
+1. **`fanout.browserHosts` was dead config.** Both `rules.json` and this
+   document said browsers alert at 30 distinct hosts, but the engine compared
+   every process against `distinctHosts` (25) and only changed the severity.
+   The key was read by nothing. The threshold is now `Get-FanoutThreshold`, a
+   pure function, and `tests\fanout-regression.ps1` covers 24/25 for ordinary
+   processes and 29/30 for browsers, plus the missing-key fallback. This is the
+   same class of drift as the old `maxMeanSec`: a number that looked tuned but
+   could not affect behaviour.
+2. **The 2 s poll budget is now measured.** The first `Get-NetTCPConnection`
+   call in a fresh process took ~2,055 ms on this host because it loads the
+   NetTCPIP module; warm calls took ~120-140 ms with ~120 rows. The steady-state
+   loop is well inside its interval, but the first tick is slower than 2 s.
+   That is a startup delay, not a steady rate, and the self-check warms up
+   before timing so the reported number describes the running loop.
+
+Adding the LRU-at-cap case also exposed a bug in the test itself: PowerShell's
+`[int]` cast rounds to nearest-even, so `[int](375/250)` and `[int](625/250)`
+both produced block `2` and the "800 addresses" table actually held 799. The
+keys now use `[math]::Floor`. The assertion had passed anyway, which is exactly
+why a test that only checks "no failure" is weaker than one that checks a
+count.
+
+What the self-check does **not** do: it does not measure false positives or
+false negatives against real traffic, and it does not exercise the HTA
+behaviourally. It proves internal consistency and the synthetic rules, not
+detection quality in the field. Those are different claims and should stay
+different.
 
 
