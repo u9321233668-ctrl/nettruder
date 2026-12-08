@@ -421,7 +421,10 @@ audit files. Personal files are never in scope.
 seconds. It raises alerts for high-risk listeners, established sessions to
 flagged ports, beacon-like cadence, fan-out and admin-tool egress. Beacon and
 fan-out findings are triage context, not proof of C2; browsers have a higher
-fan-out threshold because CDN traffic is expected. Admin-tool egress rules are
+fan-out threshold because CDN traffic is expected. Beacon cadence is measured
+from the gap sequence over 30 minutes, not from a fixed count in a short window,
+so slow and fast regular cadences are both visible; the fast band is low
+severity because chatty pollers exist. Admin-tool egress rules are
 process-keyed and, when they fire, the engine reads the live command line so the
 operator sees context rather than only a socket.
 

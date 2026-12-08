@@ -530,9 +530,15 @@ seconds and raises alerts for:
    Elasticsearch, Memcached, WinRM, database ports).
 2. An established outbound session to a flagged port (4444, 4445, 31337, 1337,
    6667, 6666, 1080, 9050, 5938), naming the owning process.
-3. **Beacon cadence** - six or more new sessions to one address inside 150
-   seconds, mean interval 8-200 seconds, jitter (sigma/mean) of 0.30 or less.
-   Reported as a possible C2 trait, never as proof.
+3. **Beacon cadence** - the gaps between consecutive sessions to one address are
+   regular. The rule reads the gap sequence, not a count inside a fixed window,
+   so a slow beacon (one connection every 45-300 s) is visible as well as a
+   mid-rate one. Mean gap 8-300 s with jitter (sigma/mean) 0.30 or less raises
+   `BEACON_CADENCE` (high). A separate `BEACON_FAST` (low) covers a regular
+   sub-8 s cadence, because high-rate pollers are common and that band is weaker
+   evidence. Each address keeps up to 48 samples for 30 minutes; the table is
+   trimmed least-recently-seen first, so unrelated traffic cannot erase a
+   beacon's history. Reported as a possible C2 trait, never as proof.
 4. **Fan-out** - one process opening sessions to many distinct hosts inside 60
    seconds. Browser processes (`msedge`, `chrome`, `firefox`, `brave`, `opera`,
    `vivaldi`, `iexplore`) are expected to fan out to CDNs and telemetry
@@ -1089,15 +1095,17 @@ no recompile step.
 
 ```json
 {
-  "version": "2026.11.2",
+  "version": "2026.12.1",
   "listenPorts": [ { "port": 3389, "service": "rdp", "sev": "high", "why": "..." } ],
   "remotePorts": [ { "port": 4444, "sev": "high", "why": "..." } ],
   "egressWatch": [
     { "process": "certutil.exe", "ports": "80,443,8080,8443", "sev": "high", "why": "..." },
     { "process": "bitsadmin.exe", "ports": "80,443", "sev": "high", "why": "..." }
   ],
-  "beacon": { "minConnections": 6, "windowSec": 150, "maxJitter": 0.30,
-              "minMeanSec": 8, "maxMeanSec": 200, "sev": "high" },
+  "beacon": { "minGaps": 5, "historySec": 1800, "maxSamples": 48, "maxAddresses": 800,
+              "minMeanSec": 8, "maxMeanSec": 300, "maxJitter": 0.30, "sev": "high",
+              "fastMinGaps": 20, "fastMinMeanSec": 2, "fastMaxMeanSec": 8,
+              "fastMaxJitter": 0.25, "fastSev": "low" },
   "fanout": { "distinctHosts": 25, "windowSec": 60, "sev": "high",
               "browserProcs": ["msedge","chrome","firefox","brave","opera","vivaldi","iexplore"],
               "browserSev": "low", "browserHosts": 30,
@@ -1105,6 +1113,14 @@ no recompile step.
               "lateralPorts": "135,139,445,3389,5985,5986,22" }
 }
 ```
+
+`beacon.minGaps` is the number of gaps (not sessions) required, and
+`historySec` bounds how slow a cadence can be: with the default 1800 s and 5
+gaps, a beacon up to 360 s apart is still measurable. `maxSamples` caps the
+per-address history, and `maxAddresses` sets the size at which the least
+recently seen addresses are evicted. `fast*` controls the low-severity
+high-rate band; `fastMinMeanSec` is deliberately above 1 s so ordinary 1 s
+pollers stay quiet.
 
 `egressWatch` matches the owning process name with the extension stripped, so a
 rule for `certutil.exe` matches `certutil`. The optional `ports` string accepts

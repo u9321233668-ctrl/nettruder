@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.2",
+  "version": "2026.12.1",
   "listenPorts": [
     { "port": 3389, "service": "rdp",        "sev": "high", "why": "Remote Desktop is listening. Exposed RDP is a leading brute-force and ransomware entry point; require NLA and never expose it directly." },
     { "port": 445,  "service": "smb",        "sev": "high", "why": "SMB is listening. SMB is the primary lateral-movement channel on Windows networks and a ransomware target." },
@@ -30,12 +30,19 @@
     { "port": 5938,  "sev": "low",  "why": "TeamViewer relay port; confirm the remote-access tool is sanctioned." }
   ],
   "beacon": {
-    "minConnections": 6,
-    "windowSec": 150,
+    "minGaps": 5,
+    "historySec": 1800,
+    "maxSamples": 48,
+    "maxAddresses": 800,
     "maxJitter": 0.30,
     "minMeanSec": 8,
-    "maxMeanSec": 200,
-    "sev": "high"
+    "maxMeanSec": 300,
+    "sev": "high",
+    "fastMinGaps": 20,
+    "fastMinMeanSec": 2,
+    "fastMaxMeanSec": 8,
+    "fastMaxJitter": 0.25,
+    "fastSev": "low"
   },
   "fanout": {
     "distinctHosts": 25,

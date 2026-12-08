@@ -175,14 +175,17 @@ The IDS polls `Get-NetTCPConnection` every two seconds.
 1. **Exposed listener.** A port from `rules.json` is listening. Severity per port.
 2. **Flagged egress.** An established session to a known handler or proxy port,
    with the owning process named.
-3. **Beacon cadence.** At least six new sessions to one address inside 150 s,
-   mean gap 8-200 s, coefficient of variation <= 0.30. This is a *statement about
+3. **Beacon cadence.** Repeated sessions to one address whose *gaps* are
+   regular: mean gap 8-300 s with coefficient of variation <= 0.30, over at
+   least five gaps and 30 minutes of retained history. A separate low-severity
+   `BEACON_FAST` covers a regular sub-8 s cadence. This is a *statement about
    timing*, not an attribution.
 4. **Fan-out.** One process touching 25+ distinct hosts inside 60 s.
 
 Alerts deduplicate on `(rule, address, process)` with 300/600/900 s cooldowns.
-Memory is bounded: the seen-key table is trimmed at 4,000 entries, the per-IP
-session history is dropped at 800 keys.
+Memory is bounded: the seen-key table is trimmed at 4,000 entries, and the
+per-IP session history is capped at 48 samples per address, 800 addresses,
+evicted least-recently-seen first.
 
 ---
 
@@ -1354,5 +1357,56 @@ The general rule: before trusting an L4 observation, ask what path it took.
 `Find-NetRoute` answers that in one call, and a 0 ms or ~RTT-constant reply tells
 you whether the answer came from the machine, the tunnel, or the host you meant
 to test.
+
+### 15.12 The beacon rule was narrower than it looked (2026-12-08)
+
+Reading the shipped rule against its own prose found four gaps.
+
+1. **The band was not 8-200 s.** Requiring six sessions inside a 150 s window
+   means the mean gap cannot exceed `150 / 5 = 30 s`. Anything slower than ~30 s
+   could never satisfy the count, so `maxMeanSec = 200` was unreachable and the
+   effective band was roughly 8-30 s. A conventional 60 s C2 beacon was
+   invisible.
+2. **Fast beacons were excluded.** The mean floor of 8 s skipped a 5 s cadence
+   even though 30 sessions would fit the window.
+3. **Only sessions open during a poll existed.** The history was fed only from
+   `Established` rows. A simulation sampled a 350 ms session every 2 s while 24
+   sessions were opened in ~19 s: 12 polls, 3 observations. Below the six-count
+   threshold, so no alert. Faster polling reduces but cannot remove this.
+4. **The 800-key table was wiped, not trimmed.** `if ($remoteTimes.Count -gt
+   800) { $remoteTimes = @{} }` cleared every address at once. The host held 30
+   distinct remote addresses while idle; ordinary browsing reaches 800. A
+   deliberate spray at 24 new addresses a minute stays under the 25-host
+   fan-out threshold and can reset the detector on purpose.
+
+The rule now reads the **gap sequence** rather than a count in a window
+(`Test-BeaconCadence`): at least five gaps whose mean is 8-300 s and whose
+coefficient of variation is <= 0.30, over 30 minutes of retained history and up
+to 48 samples per address. A second low-severity band (`BEACON_FAST`) covers a
+regular 2-8 s cadence, with the floor above 1 s so ordinary one-second pollers
+stay quiet. Memory now evicts the least-recently-seen addresses a slice at a
+time (`Get-LruVictims`) instead of clearing the table.
+
+`tests/beacon-regression.ps1` runs the legacy and current rules over synthetic
+sequences. The legacy rule is reproduced in the test so the comparison is
+honest:
+
+| Sequence | Gaps | Legacy | Current |
+|---|---|---|---|
+| steady 10 s | 14 | alert | alert (steady) |
+| slow 60 s (C2 default) | 19 | silent | alert (steady) |
+| slow 45 s | 9 | silent | alert (steady) |
+| slow 300 s | 6 | silent | alert (steady) |
+| fast 5 s | 24 | silent | alert (fast, low) |
+| random 1-300 s | 19 | silent | silent |
+| burst then idle | 16 | silent | silent |
+| chatty 1 s poller | 30 | silent | silent |
+| LRU: 899 addresses | - | wipe | 225 evicted, beacon kept |
+
+What remains, stated plainly: the 2 s poll still cannot see a session that opens
+and closes between ticks. That is a sampling limit, not a tuning problem; the
+honest fix is an event source (Security 5156 with Filtering Platform auditing,
+Sysmon Event 3, or `pktmon`), which is a policy or install change on the host.
+Until then the rule covers cadence, not every connection.
 
 

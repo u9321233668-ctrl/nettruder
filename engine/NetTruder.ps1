@@ -260,6 +260,53 @@ function ConvertFrom-IPLong {
     return ('{0}.{1}.{2}.{3}' -f (($Value -shr 24) -band 255), (($Value -shr 16) -band 255), (($Value -shr 8) -band 255), ($Value -band 255))
 }
 
+# region beacon-math
+# Pure cadence test. Given the retained connection timestamps for one address,
+# return a summary when the gaps are regular enough to call a cadence, else
+# $null. The caller decides severity and wording; keeping the arithmetic here
+# means it can be tested without running the monitor.
+function Test-BeaconCadence {
+    param(
+        [object[]]$Stamps,
+        [int]$MinGaps = 5,
+        [double]$MinMeanSec = 8,
+        [double]$MaxMeanSec = 300,
+        [double]$MaxJitter = 0.30
+    )
+    $times = @($Stamps | Sort-Object)
+    if ($times.Count -lt ($MinGaps + 1)) { return $null }
+    $gaps = New-Object System.Collections.Generic.List[double]
+    for ($i = 1; $i -lt $times.Count; $i++) {
+        $gaps.Add(([datetime]$times[$i] - [datetime]$times[$i - 1]).TotalSeconds)
+    }
+    if ($gaps.Count -lt $MinGaps) { return $null }
+    $mean = ($gaps | Measure-Object -Average).Average
+    if ($mean -le 0) { return $null }
+    if ($mean -lt $MinMeanSec -or $mean -gt $MaxMeanSec) { return $null }
+    $var = 0.0
+    foreach ($g in $gaps) { $var += [Math]::Pow(($g - $mean), 2) }
+    $sd = [Math]::Sqrt($var / $gaps.Count)
+    $cv = $sd / $mean
+    if ($cv -gt $MaxJitter) { return $null }
+    return [pscustomobject]@{
+        Sessions = $times.Count; Gaps = $gaps.Count
+        MeanSec = [Math]::Round($mean, 1); Cv = [Math]::Round($cv, 3)
+    }
+}
+
+# Least-recently-seen keys to evict when the per-IP history table exceeds its
+# cap. Evicting a slice instead of clearing the table keeps a beacon's history
+# alive when unrelated traffic (a browser, a spray) fills the table.
+function Get-LruVictims {
+    param([hashtable]$Last, [int]$Cap = 800, [double]$Fraction = 0.25)
+    if ($null -eq $Last -or $Last.Count -le $Cap) { return @() }
+    $drop = [int][Math]::Ceiling($Last.Count * $Fraction)
+    if ($drop -lt 1) { $drop = 1 }
+    if ($drop -gt $Last.Count) { $drop = $Last.Count }
+    return @($Last.Keys | Sort-Object { $Last[$_] } | Select-Object -First $drop)
+}
+# endregion beacon-math
+
 function Get-Rules {
     $p = Join-Path $script:EngineDir 'rules.json'
     if (Test-Path -LiteralPath $p) {
@@ -270,7 +317,11 @@ function Get-Rules {
         listenPorts = @()
         remotePorts = @()
         egressWatch = @()
-        beacon      = [pscustomobject]@{ minConnections = 6; windowSec = 150; maxJitter = 0.30; minMeanSec = 8; maxMeanSec = 200; sev = 'high' }
+        beacon      = [pscustomobject]@{
+            minGaps = 5; historySec = 1800; maxSamples = 48; maxAddresses = 800
+            minMeanSec = 8; maxMeanSec = 300; maxJitter = 0.30; sev = 'high'
+            fastMinGaps = 20; fastMinMeanSec = 2; fastMaxMeanSec = 8; fastMaxJitter = 0.25; fastSev = 'low'
+        }
         fanout      = [pscustomobject]@{
             distinctHosts = 25; windowSec = 60; sev = 'high'
             browserProcs = @('msedge', 'chrome', 'firefox', 'brave', 'opera', 'vivaldi', 'iexplore')
@@ -943,6 +994,7 @@ function Invoke-Watch {
 
     $seen = @{}
     $remoteTimes = @{}
+    $remoteLast = @{}
     $procFan = @{}
     $procPorts = @{}
     $pname = @{}
@@ -1005,6 +1057,7 @@ function Invoke-Watch {
                 if ($state -ne 'Established') { continue }
                 if ($ra -in @('127.0.0.1', '0.0.0.0', '::', '::1', '')) { continue }
                 if ($opid -eq $PID) { continue }
+                $remoteLast[$ra] = $now
 
                 $key = ('E|{0}|{1}|{2}' -f $ra, $rp, $opid)
                 if ($seen.ContainsKey($key)) { continue }
@@ -1043,6 +1096,7 @@ function Invoke-Watch {
 
                 if (-not $remoteTimes.ContainsKey($ra)) { $remoteTimes[$ra] = New-Object System.Collections.ArrayList }
                 [void]$remoteTimes[$ra].Add($now)
+                $remoteLast[$ra] = $now
 
                 if (-not $procFan.ContainsKey($pn)) { $procFan[$pn] = @{} }
                 $procFan[$pn][$ra] = $now
@@ -1052,26 +1106,41 @@ function Invoke-Watch {
             }
 
             # --- beaconing heuristic: repeated connections at a steady cadence ---
-            $win = [int]$beacon.windowSec
+            # The rule reads the gap sequence, not a fixed count-in-window. A slow
+            # beacon (60-300 s) can never fit six sessions into 150 s, and a fast
+            # one (under 8 s) was excluded by the old mean floor. Two bands run
+            # over the same retained history: the slow band is high severity, the
+            # fast band is low because regular high-rate pollers are common.
+            $bHist = 1800; if ($beacon.historySec) { $bHist = [int]$beacon.historySec }
+            $bMax  = 48;   if ($beacon.maxSamples) { $bMax = [int]$beacon.maxSamples }
+            $sMinGaps = 5;     if ($beacon.minGaps) { $sMinGaps = [int]$beacon.minGaps }
+            $sMinMean = 8.0;   if ($beacon.minMeanSec) { $sMinMean = [double]$beacon.minMeanSec }
+            $sMaxMean = 300.0; if ($beacon.maxMeanSec) { $sMaxMean = [double]$beacon.maxMeanSec }
+            $sJitter  = 0.30;  if ($beacon.maxJitter) { $sJitter = [double]$beacon.maxJitter }
+            $fMinGaps = 20;    if ($beacon.fastMinGaps) { $fMinGaps = [int]$beacon.fastMinGaps }
+            $fMinMean = 2.0;   if ($beacon.fastMinMeanSec) { $fMinMean = [double]$beacon.fastMinMeanSec }
+            $fMaxMean = 8.0;   if ($beacon.fastMaxMeanSec) { $fMaxMean = [double]$beacon.fastMaxMeanSec }
+            $fJitter  = 0.25;  if ($beacon.fastMaxJitter) { $fJitter = [double]$beacon.fastMaxJitter }
+            $fSev     = 'low'; if ($beacon.fastSev) { $fSev = [string]$beacon.fastSev }
+            $histStart = $now.AddSeconds(-$bHist)
             foreach ($ip in @($remoteTimes.Keys)) {
                 $arr = $remoteTimes[$ip]
                 $kept = New-Object System.Collections.ArrayList
-                foreach ($ts in $arr) { if (($now - $ts).TotalSeconds -le $win) { [void]$kept.Add($ts) } }
+                foreach ($ts in $arr) { if ($ts -ge $histStart) { [void]$kept.Add($ts) } }
+                while ($kept.Count -gt $bMax) { $kept.RemoveAt(0) }
                 $remoteTimes[$ip] = $kept
-                if ($kept.Count -lt [int]$beacon.minConnections) { continue }
-                $vals = @($kept | Sort-Object)
-                $gaps = @()
-                for ($g = 1; $g -lt $vals.Count; $g++) { $gaps += ($vals[$g] - $vals[$g - 1]).TotalSeconds }
-                if ($gaps.Count -lt 3) { continue }
-                $mean = ($gaps | Measure-Object -Average).Average
-                if ($mean -lt [double]$beacon.minMeanSec -or $mean -gt [double]$beacon.maxMeanSec) { continue }
-                $var = 0.0
-                foreach ($v in $gaps) { $var += [Math]::Pow(($v - $mean), 2) }
-                $var = $var / $gaps.Count
-                $sd = [Math]::Sqrt($var)
-                $jitter = $sd / $mean
-                if ($jitter -le [double]$beacon.maxJitter) {
-                    New-Alert -Id 'BEACON_CADENCE' -Sev ([string]$beacon.sev) -Title ("Repeating connection cadence to {0}" -f $ip) -Detail ("{0} new sessions in {1}s, mean interval {2:N0}s, jitter {3:P0}. Steady cadence is a common C2 beacon trait; confirm the owning process." -f $kept.Count, $win, $mean, $jitter) -Ip $ip -CooldownSec 900
+                if ($kept.Count -lt 2) { continue }
+
+                $steady = Test-BeaconCadence -Stamps $kept -MinGaps $sMinGaps -MinMeanSec $sMinMean -MaxMeanSec $sMaxMean -MaxJitter $sJitter
+                if ($steady) {
+                    New-Alert -Id 'BEACON_CADENCE' -Sev ([string]$beacon.sev) -Title ("Repeating connection cadence to {0}" -f $ip) -Detail ("{0} sessions over {1} gaps, mean interval {2}s, jitter {3:P0}. Steady cadence is a common C2 trait; confirm the owning process." -f $steady.Sessions, $steady.Gaps, $steady.MeanSec, $steady.Cv) -Ip $ip -CooldownSec 900
+                    continue
+                }
+                if ($fMaxMean -le $sMinMean) {
+                    $fast = Test-BeaconCadence -Stamps $kept -MinGaps $fMinGaps -MinMeanSec $fMinMean -MaxMeanSec $fMaxMean -MaxJitter $fJitter
+                    if ($fast) {
+                        New-Alert -Id 'BEACON_FAST' -Sev $fSev -Title ("High-rate repeating cadence to {0}" -f $ip) -Detail ("{0} sessions over {1} gaps, mean interval {2}s, jitter {3:P0}. A sub-8 s cadence can be a fast beacon or a chatty poller; confirm the owning process before acting." -f $fast.Sessions, $fast.Gaps, $fast.MeanSec, $fast.Cv) -Ip $ip -CooldownSec 900
+                    }
                 }
             }
 
@@ -1138,7 +1207,13 @@ function Invoke-Watch {
                 foreach ($k in @($seen.Keys)) { if (($now - $seen[$k]).TotalMinutes -le 10) { $cut[$k] = $seen[$k] } }
                 $seen = $cut
             }
-            if ($remoteTimes.Count -gt 800) { $remoteTimes = @{} }
+            $addrCap = 800; if ($beacon.maxAddresses) { $addrCap = [int]$beacon.maxAddresses }
+            if ($remoteTimes.Count -gt $addrCap) {
+                foreach ($v in @(Get-LruVictims -Last $remoteLast -Cap $addrCap)) {
+                    [void]$remoteTimes.Remove($v)
+                    [void]$remoteLast.Remove($v)
+                }
+            }
 
             Start-Sleep -Seconds ([Math]::Max(1, $IntervalSec))
         }
