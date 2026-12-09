@@ -1482,4 +1482,59 @@ claim that the code cannot back is a defect even when the code works. The
 question to ask of any label is not "is it impressive?" but "could I defend this
 sentence to someone whose network it is?"
 
+### 15.15 A claim per push, and a gate that checks its form (2026-12-09)
+
+Renaming the module was a correction, not a mechanism. The same overclaim can
+grow back one commit at a time: a commit message that says "improves detection"
+without saying what was measured, a release note that calls a heuristic an
+engine, a README sentence that implies a quiet run means a clean host. Nothing
+in the tree would notice.
+
+The response is a claim ledger. Each push that changes program code carries
+three trailers in the commit message:
+
+```
+Claim: what this change makes true
+Probe: how a reader can check it
+Does-not-prove: what it leaves unproven
+```
+
+and the same claim text is appended to `CLAIMS.md` in that commit. The three
+fields are not decoration. `Probe` has to name a file that exists, or declare
+itself `manual:`, so a reader can repeat it. `Does-not-prove` cannot be `none`,
+and cannot repeat the claim, because the field people skip is the one that
+matters. The claim is linted against the phrases this project must never use
+about itself (`antivirus`, `EDR`, `IPS`, `detects/block/remove malware`,
+`real-time protection`, `guarantees`), with a sentence-level negation exception
+so an honest "not an antivirus" still passes.
+
+`tools\push-claim.ps1` writes the ledger entry, runs `tools\selfcheck.ps1`,
+commits, verifies the new commit against the ledger *as committed*, then pushes
+and prints the claim block for the release note. There is deliberately no
+"skip" flag: the escape is to reword the claim or state the blind spot.
+
+A local `pre-push` shell hook was tried first and dropped. On the test host,
+invoked from a non-interactive shell, MSYS `fork()` failed with `0xC0000142`
+before the hook could start, and the failure is silent to Git: the push would
+look gated while the gate never ran. The supported path is the tool itself.
+Typing `git push` directly still bypasses it; `-Check` then reports the commit
+that has no ledger entry. That limitation is stated rather than hidden.
+
+What this does and does not establish:
+
+- it establishes that an honest claim was written before the push, is in the
+  ledger, and contains no known overclaim pattern;
+- it does not establish that the claim is true, that the probe passes, or that
+  the change improves anything. The linter reads words, not behaviour;
+- it does not audit history. Commits before 2026-12-08 predate the ledger and
+  are unscored. Two are backfilled in `CLAIMS.md` and labelled retrospective so
+  the gap is visible instead of being quietly papered over;
+- a direct `git push` is not gated, and a fresh clone has no repository-local
+  settings. The ledger travels with the commit; the enforcement does not.
+
+The first real use was the commit that added the gate, and the claim it makes
+is the one to judge the tool by: it checks the form of a claim, not the truth
+of one. A project that says otherwise about its own lint would be the exact
+failure the lint exists to catch.
+
 

@@ -374,6 +374,42 @@ if (-not $tcpOk) {
     }
 }
 
+# --- 9. the claim ledger stays well formed ---------------------------------
+# The push gate checks commits; this checks the file those commits point at, so
+# a hand edit that drops "Does not prove" is caught by the same command as a
+# broken rule.
+$ledgerPath = Join-Path $root 'CLAIMS.md'
+if (-not (Test-Path -LiteralPath $ledgerPath)) {
+    Add-Result 'claims: ledger' 'FAIL' 'CLAIMS.md is missing'
+} else {
+    $ledgerSrc = Read-Text $ledgerPath
+    if ($ledgerSrc -notmatch '(?m)^# Claim ledger\s*$') {
+        Add-Result 'claims: ledger' 'FAIL' 'CLAIMS.md does not start with "# Claim ledger"'
+    } else {
+        $entries = @([regex]::Split($ledgerSrc, '(?m)^## ') | Select-Object -Skip 1)
+        if ($entries.Count -eq 0) {
+            Add-Result 'claims: ledger' 'FAIL' 'CLAIMS.md has no entries'
+        } else {
+            $problems = New-Object System.Collections.Generic.List[string]
+            $n = 0
+            foreach ($entry in $entries) {
+                $n++
+                $title = (($entry -split "`r?`n") | Select-Object -First 1).Trim()
+                foreach ($field in @('Claim', 'Probe', 'Does not prove')) {
+                    if ($entry -notmatch ('(?m)^- \*\*' + [regex]::Escape($field) + ':\*\* \S')) {
+                        $problems.Add(('#{0} "{1}" has no {2} field' -f $n, $title, $field))
+                    }
+                }
+            }
+            if ($problems.Count) {
+                Add-Result 'claims: ledger' 'FAIL' (($problems | Select-Object -First 4) -join '; ')
+            } else {
+                Add-Result 'claims: ledger' 'PASS' ("{0} entries, each with claim, probe and blind spot" -f $n)
+            }
+        }
+    }
+}
+
 # --- report ---------------------------------------------------------------
 ''
 foreach ($r in $script:rows) {

@@ -4,6 +4,22 @@
 
 Version 1.1.0. The console was called NetWatch before 1.1.0.
 
+**What it is.** A local, read-only triage and forensics console for one Windows
+host. It reads what that host already exposes - the TCP table, ARP and routes,
+listeners, process signatures, logs the host already recorded - and helps you
+look, decide, and write down what you saw. Everything it reports is an
+observation from this host at this moment.
+
+**What it is not.** Not antivirus, antimalware, EDR, XDR, or a full IDS/IPS. It
+does not prevent execution, remove malware, clean a host, or certify one as
+safe. It has no kernel driver, no packet capture, and no inline blocking. The
+rule set is explainable heuristics over sampled host state, not a signature or
+behaviour engine.
+
+**What a finding is.** A reason to look, not a verdict. A quiet run is not proof
+that a host is clean, and a hit is not proof that it is compromised. The
+specific blind spots are listed under `Limits` below.
+
 A defensive network operations console for Windows, styled after Armitage /
 Cobalt Strike but built to do the opposite of an attack framework.
 
@@ -1174,6 +1190,8 @@ It checks:
   and its event switch covers exactly the kinds the engine emits, apart from
   documented CLI-only kinds;
 - every `tests\*-regression.ps1` suite passes;
+- the claim ledger `CLAIMS.md` is well formed: every entry carries a claim, a
+  probe and a stated blind spot;
 - the TCP table read is measured after a warm-up, so the 2 s poll budget is a
   number rather than an assumption.
 
@@ -1193,6 +1211,57 @@ after" is measured rather than asserted. They do **not** establish
 false-positive or false-negative rates against real traffic. That would need a
 ground-truth corpus, and pretending otherwise would be the same overclaim this
 tool tries to avoid.
+
+### Push claim check
+
+`tools\push-claim.ps1` applies the same idea to the repository's own claims.
+Every commit that changes the program carries three trailers:
+
+```
+Claim: what this change makes true
+Probe: how a reader can check it (a file in this repo, or "manual: ...")
+Does-not-prove: what the change leaves unproven
+```
+
+and the same `Claim` text is appended to `CLAIMS.md` in that commit. One command
+does the whole honest push:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\push-claim.ps1 `
+  -Subject "..." -Claim "..." -Probe "..." -DoesNotProve "..."
+```
+
+It lints the wording, runs the self-check, appends the ledger entry, commits,
+verifies the new commit, pushes, and prints a claim block to paste into the
+release note. `-NoPush` stops after the commit and the verification.
+
+To check or lint without pushing:
+
+```powershell
+powershell -File tools\push-claim.ps1                      # verify origin/master..HEAD
+powershell -File tools\push-claim.ps1 -Lint "NetTruder detects all malware"
+```
+
+Typing `git push` directly still bypasses the gate. The ledger will show the
+commit without an entry, and `-Check` reports it, but nothing prevents the push.
+A local `pre-push` hook was tried and dropped: on the test host, invoked from a
+non-interactive shell, MSYS `fork()` failed with `0xC0000142` before the hook
+could run, and a gate that might silently not run is worse than no gate. The
+supported path is the command above.
+
+The check fails on a missing trailer, a claim that is not in `CLAIMS.md` in that
+commit, a probe that names a file which does not exist, a "does not prove" field
+that says nothing, and known overclaim patterns (`antivirus`, `EDR`, `IPS`,
+`blocks malware`, `real-time protection`, `guarantees`, ...) unless the sentence
+negates them. It warns on soft wording (`improves`, `robust`, `safer`).
+
+It is a gate on the **form** of a claim, not a proof. A green run means an
+honest claim was written down, committed with the change, and matches the
+ledger. It does not mean the claim is true, that the change works, or that
+NetTruder detects anything. Negation is read per sentence, so `not X and does
+Y` can pass a wording lint; write one claim per sentence. Do not confuse it
+with the CLAIM CHECK view in the console (section 17), which scores wording in
+text you paste.
 
 ---
 
@@ -1292,6 +1361,9 @@ for the full read-out.
 - Browser fan-out is expected. `FANOUT` from a browser is low severity and is
   triage context; use `LATERAL_FANOUT` (sensitive ports) as the actionable
   signal.
+- A quiet run is not a clean host. NetTruder observes and records; it does not
+  certify. The claim ledger records what each change proves, not what the tool
+  can guarantee about your machine.
 
 See `RESEARCH.md` for the test matrix, the launch-chain investigation, and the
 research notes.
