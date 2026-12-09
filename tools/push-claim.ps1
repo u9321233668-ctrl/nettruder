@@ -230,10 +230,13 @@ function Test-Commit {
         return
     }
 
+    # A commit that states a claim is scored even when it only touches docs:
+    # otherwise a claim could be made in a commit the ledger never sees.
+    $scored = ($product -or $claim)
     $problems = @()
     $notes = @()
 
-    if ($product) {
+    if ($scored) {
         if (-not $claim) { $problems += 'missing "Claim:" trailer' }
         if (-not $probe) { $problems += 'missing "Probe:" trailer' }
         if (-not $doesNotProve) { $problems += 'missing "Does-not-prove:" trailer' }
@@ -260,7 +263,7 @@ function Test-Commit {
 
     # The ledger is checked in the commit itself, not the working tree, so a
     # claim cannot pass because of an uncommitted edit.
-    if ($product -and $claim) {
+    if ($claim) {
         $ledger = Invoke-Git -Arguments @('show', ($Sha + ':CLAIMS.md'))
         if ($ledger.Code -ne 0) {
             $problems += 'CLAIMS.md is not in this commit'
@@ -290,8 +293,16 @@ function Invoke-Check {
 
     $range = $RangeText
     if (-not $range) {
-        $up = Invoke-Git -Arguments @('rev-parse', '--verify', '--quiet', 'origin/master^{commit}')
-        if ($up.Code -eq 0) { $range = 'origin/master..HEAD' } else { $range = 'HEAD' }
+        # Prefer the branch's own upstream; fall back to origin/master, then to
+        # the single commit, so a feature branch is not checked against master.
+        $range = ''
+        $up = Invoke-Git -Arguments @('rev-parse', '--verify', '--quiet', '@{upstream}^{commit}')
+        if ($up.Code -eq 0) {
+            $range = '@{upstream}..HEAD'
+        } else {
+            $om = Invoke-Git -Arguments @('rev-parse', '--verify', '--quiet', 'origin/master^{commit}')
+            if ($om.Code -eq 0) { $range = 'origin/master..HEAD' } else { $range = 'HEAD' }
+        }
     }
 
     $rev = Invoke-Git -Arguments @('rev-list', '--reverse', $range)
@@ -366,21 +377,27 @@ function Invoke-PushFlow {
     $branchR = Invoke-Git -Arguments @('rev-parse', '--abbrev-ref', 'HEAD')
     if ($branchR.Code -ne 0) { throw 'HEAD does not resolve; is this a git repository with a commit?' }
     $branch = (($branchR.Output -join '').Trim())
-    $oldR = Invoke-Git -Arguments @('rev-parse', 'HEAD')
-    $old = (($oldR.Output -join '').Trim())
 
     # Wording first: do not spend a selfcheck on a claim that cannot ship.
     Invoke-Lint $Claim
     if ($script:fails -gt 0) { throw 'claim wording rejected; nothing was committed' }
+    # Same order as Test-Commit: report "says nothing" before "too short" so the
+    # operator is told what is actually wrong with the field.
+    if ($DoesNotProve -match '(?i)^(n/?a|none|nothing|nobody|no one)\.?$') {
+        throw '"Does not prove" says nothing; nothing was committed'
+    }
+    if ($DoesNotProve.Length -lt 20) {
+        throw '"Does not prove" is too short to be a blind spot; nothing was committed'
+    }
+    if ($DoesNotProve.Trim() -eq $Claim.Trim()) {
+        throw '"Does not prove" repeats the claim; nothing was committed'
+    }
     $pp = Get-ProbeProblems $Probe
     if ($pp.Problems.Count) {
         foreach ($p in $pp.Problems) { Write-Host ('FAIL  ' + $p) }
         throw 'probe rejected; nothing was committed'
     }
     foreach ($n in $pp.Notes) { Write-Host ('WARN  ' + $n) }
-    if ($DoesNotProve -match '(?i)^(n/?a|none|nothing|nobody|no one)\.?$') {
-        throw '"Does not prove" says nothing; nothing was committed'
-    }
 
     if (-not $SkipSelfcheck) {
         $sc = Join-Path $script:here 'selfcheck.ps1'
@@ -394,7 +411,7 @@ function Invoke-PushFlow {
             throw 'selfcheck failed; nothing was committed'
         }
         $summary = @($r.Output | Where-Object { $_ -match '^selfcheck:' } | Select-Object -Last 1)
-        Write-Host ('selfcheck: ' + ($summary -join ''))
+        Write-Host ($summary -join '')
     } else {
         Write-Host 'WARN  selfcheck skipped (-SkipSelfcheck)'
         $script:warns++
@@ -420,7 +437,7 @@ function Invoke-PushFlow {
     Write-Host ('committed: ' + ($line -join ''))
 
     $before = $script:fails
-    Invoke-Check -RangeText ($old + '..HEAD')
+    Invoke-Check -RangeText ''
     if ($script:fails -gt $before) {
         throw 'the new commit is local and was not pushed. Fix the message with "git commit --amend", then push.'
     }

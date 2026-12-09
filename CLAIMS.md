@@ -49,3 +49,10 @@ this repository's own commits make.
 - **Claim:** A push that changes program code now carries Claim, Probe and Does-not-prove trailers, checked by tools\push-claim.ps1, and the same claim text is committed in CLAIMS.md.
 - **Probe:** tools\selfcheck.ps1 stays green; tools\push-claim.ps1 -Check prints the trailers and the ledger match for each unpushed commit.
 - **Does not prove:** That any claim is true, that a green check finds every overclaim, or that a change improves detection quality. The gate reads the form of a claim, not the behaviour of the code.
+
+## 2026-12-09 12:33 UTC - Give the push gate its own regression suite and close its holes
+
+- **Commit:** the commit that contains this entry
+- **Claim:** The push claim gate now scores any commit that states a claim, refuses an incomplete claim before committing, verifies against the branch upstream, and has its own eight-case regression suite in tests\claim-regression.ps1.
+- **Probe:** tools\selfcheck.ps1 runs tests\claim-regression.ps1 and stays green; tools\push-claim.ps1 -Check prints the trailers and the ledger match for each unpushed commit.
+- **Does not prove:** That the gate is correct, that a green run makes any claim true, or that the check finds every overclaim. It reads the form of a claim, not the behaviour of the code.

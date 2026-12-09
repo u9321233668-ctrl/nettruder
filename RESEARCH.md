@@ -1520,6 +1520,18 @@ look gated while the gate never ran. The supported path is the tool itself.
 Typing `git push` directly still bypasses it; `-Check` then reports the commit
 that has no ledger entry. That limitation is stated rather than hidden.
 
+The gate had its own three defects, found by reviewing it rather than by a
+failing push. A docs-only commit could state a claim without an entry, because
+only commits touching program files were scored; now any commit that states a
+claim is scored. The record path could commit wording that its own post-commit
+check then rejected, leaving a local commit to unpick; wording, probe targets,
+blind-spot length, a repeated claim and a blind spot of `none` are now checked
+before the commit, and the second opinion is taken over the branch's own
+upstream rather than always `origin/master`. The "selfcheck:" label was also
+printed twice. The fixes are pinned by `tests\claim-regression.ps1`: eight cases
+in a throwaway repository, one per accept/reject rule, run by
+`tools\selfcheck.ps1` like the beacon and fan-out suites.
+
 What this does and does not establish:
 
 - it establishes that an honest claim was written before the push, is in the

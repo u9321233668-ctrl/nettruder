@@ -1199,18 +1199,22 @@ Exit `0` means no failures; warnings are reported but do not fail the run. Exit
 `1` means at least one check failed, and the failing line says which invariant
 broke.
 
-The two regression suites are synthetic and unit-level:
+The regression suites are synthetic and unit-level:
 
 ```powershell
 .\tests\beacon-regression.ps1   # cadence rule: old vs current, plus LRU
 .\tests\fanout-regression.ps1   # browser vs ordinary fan-out threshold
+.\tests\claim-regression.ps1    # the push claim gate's own accept/reject cases
 ```
 
 They reproduce the previous rules where a comparison matters, so a "before /
 after" is measured rather than asserted. They do **not** establish
 false-positive or false-negative rates against real traffic. That would need a
 ground-truth corpus, and pretending otherwise would be the same overclaim this
-tool tries to avoid.
+tool tries to avoid. The claim suite is eight cases in a throwaway repo: a
+missing trailer, a valid claim, a docs-only claim outside the ledger, a probe
+that names a missing file, a blind spot of `none`, an overclaim, the record
+path, and the record path refusing `none`.
 
 ### Push claim check
 
@@ -1238,7 +1242,7 @@ release note. `-NoPush` stops after the commit and the verification.
 To check or lint without pushing:
 
 ```powershell
-powershell -File tools\push-claim.ps1                      # verify origin/master..HEAD
+powershell -File tools\push-claim.ps1                      # verify upstream..HEAD
 powershell -File tools\push-claim.ps1 -Lint "NetTruder detects all malware"
 ```
 
@@ -1253,7 +1257,9 @@ The check fails on a missing trailer, a claim that is not in `CLAIMS.md` in that
 commit, a probe that names a file which does not exist, a "does not prove" field
 that says nothing, and known overclaim patterns (`antivirus`, `EDR`, `IPS`,
 `blocks malware`, `real-time protection`, `guarantees`, ...) unless the sentence
-negates them. It warns on soft wording (`improves`, `robust`, `safer`).
+negates them. It warns on soft wording (`improves`, `robust`, `safer`). Those
+accept/reject cases are pinned in `tests\claim-regression.ps1`, which the
+self-check runs.
 
 It is a gate on the **form** of a claim, not a proof. A green run means an
 honest claim was written down, committed with the change, and matches the
